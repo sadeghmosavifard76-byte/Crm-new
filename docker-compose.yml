@@ -1,0 +1,38 @@
+services:
+  emperor-leather:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: emperor-leather
+    restart: unless-stopped
+    init: true
+    ports:
+      - "${APP_PORT:-3000}:3000"
+    environment:
+      PORT: "3000"
+      DATA_DIR: "/data"
+      ADMIN_EMAIL: "${ADMIN_EMAIL:-admin@emperor.local}"
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:-}"
+      ACCOUNTANT_EMAIL: "${ACCOUNTANT_EMAIL:-accountant@emperor.local}"
+      ACCOUNTANT_PASSWORD: "${ACCOUNTANT_PASSWORD:-}"
+      STAFF_EMAIL: "${STAFF_EMAIL:-staff@emperor.local}"
+      STAFF_PASSWORD: "${STAFF_PASSWORD:-}"
+      VIEWER_EMAIL: "${VIEWER_EMAIL:-viewer@emperor.local}"
+      VIEWER_PASSWORD: "${VIEWER_PASSWORD:-}"
+      JWT_SECRET: "${JWT_SECRET:-}"
+      TOKEN_TTL_SECONDS: "${TOKEN_TTL_SECONDS:-43200}"
+      ALLOWED_ORIGINS: "${ALLOWED_ORIGINS:-https://appassets.androidplatform.net}"
+      BACKUP_ENCRYPTION_KEY: "${BACKUP_ENCRYPTION_KEY:-}"
+      BACKUP_RETENTION_DAYS: "${BACKUP_RETENTION_DAYS:-30}"
+      STRICT_PASSWORD_EXIT: "${STRICT_PASSWORD_EXIT:-0}"
+      SUPABASE_URL: "${SUPABASE_URL:-}"
+      SUPABASE_SERVICE_ROLE_KEY: "${SUPABASE_SERVICE_ROLE_KEY:-}"
+      SUPABASE_ANON_KEY: "${SUPABASE_ANON_KEY:-}"
+      SUPABASE_SCHEMA: "${SUPABASE_SCHEMA:-public}"
+      SUPABASE_CUSTOMERS_TABLE: "${SUPABASE_CUSTOMERS_TABLE:-}"
+    volumes:
+      - emperor_data:/data
+
+volumes:
+  emperor_data:
+    driver: local
