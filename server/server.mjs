@@ -549,7 +549,10 @@ function mergePrivatePartSecurely(prevPrivate = {}, rawIncoming = {}, user, { de
   return merged;
 }
 
-const rawAllowedOrigins = (process.env.ALLOWED_ORIGINS || 'https://appassets.androidplatform.net')
+const rawAllowedOrigins = (
+  process.env.ALLOWED_ORIGINS ||
+  'https://appassets.androidplatform.net,https://sadeghmosavifard76-byte.github.io,https://emperor-leather.weblines.ir'
+)
   .split(',')
   .map((s) => s.trim())
   .filter(Boolean);
@@ -934,18 +937,19 @@ function readJsonBody(req, limit = MAX_BODY_BYTES) {
 
 function setCommonHeaders(req, res) {
   const origin = req.headers.origin;
-  if (origin && ALLOWED_ORIGINS.has(origin)) {
+  const isAllowedCrossOrigin = Boolean(origin && ALLOWED_ORIGINS.has(origin));
+  if (isAllowedCrossOrigin) {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Content-Encoding, Authorization, X-Requested-With');
   }
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=(), payment=()');
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
-  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+  res.setHeader('Cross-Origin-Resource-Policy', isAllowedCrossOrigin ? 'cross-origin' : 'same-origin');
   res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
   if (req.socket?.encrypted || String(req.headers['x-forwarded-proto'] || '').toLowerCase() === 'https') {
     res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');

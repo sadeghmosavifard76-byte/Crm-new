@@ -12,6 +12,7 @@
  * ۶. امنیت دستگاه: اثر انگشت و اطلاعات کاربر فعلی
  */
 
+import { APP_CONFIG } from '../../config/app.config.js';
 import { esc, cleanText, hasPermission, sessionStore } from '../core/security.js';
 import { faNumber, formatToman, displayJalali, toJalaliISO } from '../core/jalali.js';
 import {
@@ -389,7 +390,8 @@ export async function renderDataBackupView(root, ctx) {
                    <div class="field" id="grp-rest-url" ${isLocalMode ? 'hidden' : ''}>
                      <label for="bk-rest-url">آدرس سرور فروشگاه</label>
                      <div class="toolbar">
-                       <input class="input ltr flex-1" id="bk-rest-url" placeholder="/api/v1 یا آدرس سایت شما" value="${esc(baseUrl)}" />
+                       <input class="input ltr flex-1" id="bk-rest-url" placeholder="https://emperor-leather.weblines.ir/api/v1" value="${esc(baseUrl)}" />
+                       <button type="button" class="btn btn-sm" id="bk-fill-weblines">☁️ سرور وب‌لاینز</button>
                        <button type="button" class="btn btn-sm" id="bk-fill-self">همین سرور</button>
                      </div>
                    </div>
@@ -1514,6 +1516,16 @@ export async function renderDataBackupView(root, ctx) {
     const val = modeSel.value;
     const grp = root.querySelector('#grp-rest-url');
     if (grp) grp.hidden = val !== 'rest';
+  });
+
+  root.querySelector('#bk-fill-weblines')?.addEventListener('click', () => {
+    const inp = root.querySelector('#bk-rest-url');
+    const grp = root.querySelector('#grp-rest-url');
+    if (modeSel) modeSel.value = 'rest';
+    if (grp) grp.hidden = false;
+    if (inp) {
+      inp.value = APP_CONFIG.domesticServer?.defaultApiBaseUrl || 'https://emperor-leather.weblines.ir/api/v1';
+    }
   });
 
   root.querySelector('#bk-fill-self')?.addEventListener('click', () => {
