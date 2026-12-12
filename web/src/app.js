@@ -171,11 +171,11 @@ const ctx = {
         navigate('data');
       }),
     openToolsSection: (cardKey) => {
-      if (['status', 'sync', 'backup', 'migration', 'archive', 'server', 'advanced', 'account', 'hygiene'].includes(cardKey)) {
+      if (['auth', 'status', 'sync', 'backup', 'migration', 'archive', 'server', 'advanced', 'account', 'hygiene'].includes(cardKey)) {
         return ctx.actions.openDataBackupSection(cardKey);
       }
       return runLazyAction(loadToolsMod, (m) => {
-        m.openToolsCard(cardKey || 'auth');
+        m.openToolsCard(cardKey || 'perms');
         navigate('tools');
       });
     },
@@ -501,7 +501,7 @@ function renderUserMenuPopover() {
   });
   pop.querySelector('#um-account')?.addEventListener('click', () => {
     closeUserMenu();
-    ctx.actions.openToolsSection('auth');
+    ctx.actions.openToolsSection('perms');
   });
   pop.querySelector('#um-members')?.addEventListener('click', () => {
     closeUserMenu();
@@ -513,8 +513,10 @@ function renderUserMenuPopover() {
   });
   pop.querySelector('#um-logout')?.addEventListener('click', () => {
     closeUserMenu();
-    if (sessionStore.isAuthenticated() || store.getState().settings.backendMode === 'rest') {
+    if (sessionStore.isAuthenticated()) {
       logoutAndReload();
+    } else if (store.getState().settings.backendMode === 'rest') {
+      ctx.actions.openDataBackupSection('status');
     } else {
       ctx.actions.openToolsSection('role');
       showToast('برای تغییر کاربر یا خروج، نام و نقش را از بخش «نام و نقش شما» تغییر دهید.', 'ok');

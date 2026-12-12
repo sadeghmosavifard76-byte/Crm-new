@@ -151,6 +151,15 @@ function resolveSafeBackupPath(fileName) {
 }
 
 function safeJsonParse(raw) {
+  if (
+    typeof raw === 'string' &&
+    !raw.includes('__proto__') &&
+    !raw.includes('constructor') &&
+    !raw.includes('prototype') &&
+    !raw.includes('\\u00')
+  ) {
+    return JSON.parse(raw);
+  }
   return JSON.parse(raw, (key, val) => (DANGEROUS_KEYS.has(key) ? undefined : val));
 }
 
@@ -624,16 +633,35 @@ function verifyToken(token) {
   }
 }
 
+let dbCache = { mtimeMs: -1, size: -1, data: null };
+const syncResponseCache = new Map();
+const SYNC_CACHE_MAX_ENTRIES = 24;
+
+function invalidateSyncCache() {
+  syncResponseCache.clear();
+}
+
 function readDb() {
   if (!fs.existsSync(DB_FILE)) {
+    dbCache = { mtimeMs: -1, size: -1, data: null };
     return { publicPart: {}, privatePart: {}, rev: 1, updatedAt: Date.now() };
   }
   try {
+    const st = fs.statSync(DB_FILE);
+    if (dbCache.data && dbCache.mtimeMs === st.mtimeMs && dbCache.size === st.size) {
+      return dbCache.data;
+    }
     const parsed = safeJsonParse(fs.readFileSync(DB_FILE, 'utf8'));
-    if (isPlainObject(parsed)) return parsed;
+    if (isPlainObject(parsed)) {
+      dbCache = { mtimeMs: st.mtimeMs, size: st.size, data: parsed };
+      invalidateSyncCache();
+      return parsed;
+    }
   } catch (err) {
     console.error('DB read failed:', err.message);
   }
+  dbCache = { mtimeMs: -1, size: -1, data: null };
+  invalidateSyncCache();
   // هرگز فایل خراب را خالی فرض نکن؛ وگرنه ذخیره بعدی همه چیز را پاک می‌کند
   throw Object.assign(new Error('فایل اطلاعات سرور خوانده نشد. از پشتیبان بازیابی کنید.'), { status: 503, expose: true });
 }
@@ -851,8 +879,16 @@ function dailyAutoBackup() {
 function writeDbAtomic(nextData) {
   dailyAutoBackup();
   const tmpFile = `${DB_FILE}.tmp.${process.pid}.${Date.now()}`;
-  fs.writeFileSync(tmpFile, JSON.stringify(nextData), { encoding: 'utf8', mode: 0o600 });
+  const serialized = JSON.stringify(nextData);
+  fs.writeFileSync(tmpFile, serialized, { encoding: 'utf8', mode: 0o600 });
   fs.renameSync(tmpFile, DB_FILE);
+  try {
+    const st = fs.statSync(DB_FILE);
+    dbCache = { mtimeMs: st.mtimeMs, size: st.size, data: nextData };
+  } catch {
+    dbCache = { mtimeMs: -1, size: -1, data: null };
+  }
+  invalidateSyncCache();
 }
 
 function readJsonBody(req, limit = MAX_BODY_BYTES) {
@@ -916,21 +952,57 @@ function setCommonHeaders(req, res) {
   }
 }
 
-function sendJson(req, res, status, payload) {
+function sendJson(req, res, status, payload, { cacheKey = '' } = {}) {
   setCommonHeaders(req, res);
   const headers = {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
     'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'",
   };
-  let body = Buffer.from(JSON.stringify(payload), 'utf8');
-  if (body.length > 65536 && /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''))) {
-    body = zlib.gzipSync(body);
+  const acceptsGzip = /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''));
+
+  if (cacheKey && status === 200) {
+    const cached = syncResponseCache.get(cacheKey);
+    if (cached) {
+      if (acceptsGzip && cached.gzip) {
+        headers['Content-Encoding'] = 'gzip';
+        headers.Vary = 'Accept-Encoding';
+        res.writeHead(status, headers);
+        res.end(cached.gzip);
+        return;
+      }
+      if (!acceptsGzip || !cached.gzip) {
+        res.writeHead(status, headers);
+        res.end(cached.raw);
+        return;
+      }
+    }
+  }
+
+  const rawBuf = Buffer.from(JSON.stringify(payload), 'utf8');
+  let gzipBuf = null;
+  if (rawBuf.length > 2048 && (acceptsGzip || cacheKey)) {
+    gzipBuf = zlib.gzipSync(rawBuf, { level: 1 });
+  }
+
+  if (cacheKey && status === 200) {
+    if (syncResponseCache.size >= SYNC_CACHE_MAX_ENTRIES) {
+      const oldestKey = syncResponseCache.keys().next().value;
+      if (oldestKey !== undefined) syncResponseCache.delete(oldestKey);
+    }
+    syncResponseCache.set(cacheKey, { raw: rawBuf, gzip: gzipBuf });
+  }
+
+  if (acceptsGzip && gzipBuf) {
     headers['Content-Encoding'] = 'gzip';
     headers.Vary = 'Accept-Encoding';
+    res.writeHead(status, headers);
+    res.end(gzipBuf);
+    return;
   }
+
   res.writeHead(status, headers);
-  res.end(body);
+  res.end(rawBuf);
 }
 
 // اثر انگشت رمز: با تغییر رمز، ورودهای قبلی همان نقش باطل می‌شوند
@@ -1300,10 +1372,16 @@ async function handleApi(req, res, pathname) {
       });
     };
 
+    const allowPrivate = canAccessPrivate(user);
+    const roleScope = allowPrivate ? 'priv' : 'pub';
     const fullPub = db.publicPart || {};
-    const fullPriv = canAccessPrivate(user) ? db.privatePart || {} : {};
+    const fullPriv = allowPrivate ? db.privatePart || {} : {};
 
     if (!requestedSections || !requestedSections.length) {
+      const fullCacheKey = !sinceUpdatedAt ? `${currentRev}:${roleScope}:*` : '';
+      if (fullCacheKey && syncResponseCache.has(fullCacheKey)) {
+        return sendJson(req, res, 200, null, { cacheKey: fullCacheKey });
+      }
       let publicPart = fullPub;
       let privatePart = fullPriv;
       if (sinceUpdatedAt) {
@@ -1312,13 +1390,25 @@ async function handleApi(req, res, pathname) {
         privatePart = {};
         for (const [k, v] of Object.entries(fullPriv)) privatePart[k] = filterSectionValue(k, v);
       }
-      return sendJson(req, res, 200, {
-        publicPart,
-        privatePart,
-        rev: currentRev,
-        updatedAt: db.updatedAt || Date.now(),
-        ...(sinceUpdatedAt ? { delta: true } : {}),
-      });
+      return sendJson(
+        req,
+        res,
+        200,
+        {
+          publicPart,
+          privatePart,
+          rev: currentRev,
+          updatedAt: db.updatedAt || Date.now(),
+          ...(sinceUpdatedAt ? { delta: true } : {}),
+        },
+        { cacheKey: fullCacheKey }
+      );
+    }
+
+    const sortedSecKey = Array.from(new Set(requestedSections)).sort().join(',');
+    const secCacheKey = !sinceUpdatedAt ? `${currentRev}:${roleScope}:${sortedSecKey}` : '';
+    if (secCacheKey && syncResponseCache.has(secCacheKey)) {
+      return sendJson(req, res, 200, null, { cacheKey: secCacheKey });
     }
 
     const publicPart = {};
@@ -1328,21 +1418,27 @@ async function handleApi(req, res, pathname) {
       if (PUBLIC_SYNC_SECTIONS.has(sec) && sec in fullPub) {
         publicPart[sec] = filterSectionValue(sec, fullPub[sec]);
         servedSections.push(sec);
-      } else if (PRIVATE_SYNC_SECTIONS.has(sec) && canAccessPrivate(user) && sec in fullPriv) {
+      } else if (PRIVATE_SYNC_SECTIONS.has(sec) && allowPrivate && sec in fullPriv) {
         privatePart[sec] = filterSectionValue(sec, fullPriv[sec]);
         servedSections.push(sec);
       }
     }
 
-    return sendJson(req, res, 200, {
-      publicPart,
-      privatePart,
-      sections: servedSections,
-      partial: true,
-      ...(sinceUpdatedAt ? { delta: true } : {}),
-      rev: currentRev,
-      updatedAt: db.updatedAt || Date.now(),
-    });
+    return sendJson(
+      req,
+      res,
+      200,
+      {
+        publicPart,
+        privatePart,
+        sections: servedSections,
+        partial: true,
+        ...(sinceUpdatedAt ? { delta: true } : {}),
+        rev: currentRev,
+        updatedAt: db.updatedAt || Date.now(),
+      },
+      { cacheKey: secCacheKey }
+    );
   }
 
   if (pathname === '/api/v1/sync/snapshot' && req.method === 'PUT') {
