@@ -104,9 +104,13 @@ class ServerConfigStore(private val context: Context) {
                 connectTimeout = 6000
                 readTimeout = 6000
                 instanceFollowRedirects = true
+                // برخی سرورها درخواست با User-Agent پیش‌فرض اندروید را رد می‌کنند
+                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36")
+                setRequestProperty("Accept", "application/json,text/html,*/*")
             }
             val code = conn.responseCode
-            code in 200..399
+            // هر پاسخ HTTP (حتی ۴۰۳) یعنی سرور در دسترس است؛ فقط خطای سرور (۵xx) و قطعی شبکه شکست است
+            code in 200..499
         } catch (_: Exception) {
             false
         } finally {
