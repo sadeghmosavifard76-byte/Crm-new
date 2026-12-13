@@ -1558,11 +1558,18 @@ function renderExpensesTab(container, { summary, accData, role, actor, masked, v
           reader.readAsDataURL(file);
         });
 
+        let expSubmitting = false;
         body.querySelector('#exp-new-form')?.addEventListener('submit', (ev) => {
           ev.preventDefault();
+          if (expSubmitting) return;
+          const titleVal = body.querySelector('#ex-title').value.trim();
+          const noteVal = body.querySelector('#ex-note').value.trim();
+          if (!titleVal) {
+            showToast('عنوان هزینه الزامی است.', 'bad');
+            return;
+          }
+          expSubmitting = true;
           try {
-            const titleVal = body.querySelector('#ex-title').value.trim();
-            const noteVal = body.querySelector('#ex-note').value.trim();
             accRepo.saveExpense({
               type: body.querySelector('#ex-type').value,
               title: titleVal,
@@ -1581,6 +1588,7 @@ function renderExpensesTab(container, { summary, accData, role, actor, masked, v
             showToast('هزینه ثبت شد.', 'ok');
             close();
           } catch (err) {
+            expSubmitting = false;
             showToast(err.message, 'bad');
           }
         });

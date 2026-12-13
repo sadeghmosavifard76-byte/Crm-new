@@ -341,8 +341,10 @@ export function renderReceivablesTab(container, shared) {
         </form>
       `,
       onMount(body, close) {
+        let submitting = false;
         body.querySelector('#rec-settle-form')?.addEventListener('submit', (ev) => {
           ev.preventDefault();
+          if (submitting) return;
           const amt = Money.parseToman(body.querySelector('#st-amt').value);
           const fee = Money.parseToman(body.querySelector('#st-fee').value);
           const dt = body.querySelector('#st-date').value.trim();
@@ -350,6 +352,7 @@ export function renderReceivablesTab(container, shared) {
             showToast(amt.error || fee.error, 'bad');
             return;
           }
+          submitting = true;
           try {
             accRepo.settleBatchOrders(selectedIds, {
               settledTotal: amt.value,
@@ -360,6 +363,7 @@ export function renderReceivablesTab(container, shared) {
             showToast('تسویه گروهی با موفقیت ثبت شد.', 'ok');
             close();
           } catch (err) {
+            submitting = false;
             showToast(err.message, 'bad');
           }
         });
@@ -483,8 +487,11 @@ export function renderSuppliersTab(container, { state, accData, omMap, role, act
         </form>
       `,
       onMount(body, close) {
+        let submitting = false;
         body.querySelector('#sup-form')?.addEventListener('submit', (ev) => {
           ev.preventDefault();
+          if (submitting) return;
+          submitting = true;
           try {
             accRepo.saveSupplier({
               name: body.querySelector('#sn-name').value,
@@ -494,6 +501,7 @@ export function renderSuppliersTab(container, { state, accData, omMap, role, act
             showToast('تأمین‌کننده ثبت شد.', 'ok');
             close();
           } catch (err) {
+            submitting = false;
             showToast(err.message, 'bad');
           }
         });
@@ -560,12 +568,15 @@ export function renderSuppliersTab(container, { state, accData, omMap, role, act
         renderAllocs();
         supSel?.addEventListener('change', renderAllocs);
 
+        let submitting = false;
         body.querySelector('#sup-pay-form')?.addEventListener('submit', (ev) => {
           ev.preventDefault();
+          if (submitting) return;
           const allocations = Array.from(body.querySelectorAll('.sp-al-chk:checked')).map((c) => ({
             orderId: c.value,
             amount: Number(c.dataset.buy) || 0,
           }));
+          submitting = true;
           try {
             accRepo.addPayment({
               kind: 'supplier',
@@ -580,6 +591,7 @@ export function renderSuppliersTab(container, { state, accData, omMap, role, act
             showToast('پرداخت به تأمین‌کننده ثبت و به سفارش‌ها تخصیص یافت.', 'ok');
             close();
           } catch (err) {
+            submitting = false;
             showToast(err.message, 'bad');
           }
         });
@@ -782,13 +794,17 @@ export function renderBankChequeTab(container, { state, accData, omMap, role, ac
           </form>
         `,
         onMount(body, close) {
+          let submitting = false;
           body.querySelector('#rec-acc-form')?.addEventListener('submit', (ev) => {
             ev.preventDefault();
+            if (submitting) return;
+            submitting = true;
             try {
               accRepo.reconcileAccount(acc.id, body.querySelector('#ra-actual').value, actor);
               showToast('مغایرت‌گیری ثبت شد.', 'ok');
               close();
             } catch (err) {
+              submitting = false;
               showToast(err.message, 'bad');
             }
           });
@@ -819,8 +835,11 @@ export function renderBankChequeTab(container, { state, accData, omMap, role, ac
         </form>
       `,
       onMount(body, close) {
+        let submitting = false;
         body.querySelector('#new-acc-form')?.addEventListener('submit', (ev) => {
           ev.preventDefault();
+          if (submitting) return;
+          submitting = true;
           try {
             accRepo.saveAccount({
               name: body.querySelector('#na-name').value,
@@ -831,6 +850,7 @@ export function renderBankChequeTab(container, { state, accData, omMap, role, ac
             showToast('حساب جدید اضافه شد.', 'ok');
             close();
           } catch (err) {
+            submitting = false;
             showToast(err.message, 'bad');
           }
         });
@@ -869,8 +889,11 @@ export function renderBankChequeTab(container, { state, accData, omMap, role, ac
         </form>
       `,
       onMount(body, close) {
+        let submitting = false;
         body.querySelector('#move-form')?.addEventListener('submit', (ev) => {
           ev.preventDefault();
+          if (submitting) return;
+          submitting = true;
           try {
             accRepo.addPayment({
               kind: body.querySelector('#mv-kind').value,
@@ -883,6 +906,7 @@ export function renderBankChequeTab(container, { state, accData, omMap, role, ac
             showToast('تراکنش حساب ثبت شد.', 'ok');
             close();
           } catch (err) {
+            submitting = false;
             showToast(err.message, 'bad');
           }
         });
@@ -914,8 +938,11 @@ export function renderBankChequeTab(container, { state, accData, omMap, role, ac
         </form>
       `,
       onMount(body, close) {
+        let submitting = false;
         body.querySelector('#chq-form')?.addEventListener('submit', (ev) => {
           ev.preventDefault();
+          if (submitting) return;
+          submitting = true;
           try {
             accRepo.saveCheque({
               dir: body.querySelector('#cq-dir').value,
@@ -929,6 +956,7 @@ export function renderBankChequeTab(container, { state, accData, omMap, role, ac
             showToast('چک ثبت شد.', 'ok');
             close();
           } catch (err) {
+            submitting = false;
             showToast(err.message, 'bad');
           }
         });
@@ -954,8 +982,11 @@ export function renderBankChequeTab(container, { state, accData, omMap, role, ac
         </form>
       `,
       onMount(body, close) {
+        let submitting = false;
         body.querySelector('#inv-form')?.addEventListener('submit', (ev) => {
           ev.preventDefault();
+          if (submitting) return;
+          submitting = true;
           try {
             accRepo.adjustInventory({
               sku: body.querySelector('#iv-sku').value,
@@ -969,6 +1000,7 @@ export function renderBankChequeTab(container, { state, accData, omMap, role, ac
             showToast('موجودی و بهای میانگین موزون به‌روزرسانی شد.', 'ok');
             close();
           } catch (err) {
+            submitting = false;
             showToast(err.message, 'bad');
           }
         });
@@ -1093,14 +1125,17 @@ export function renderLedgerTab(container, { summary, accData, role, actor, mask
         </form>
       `,
       onMount(body, close) {
+        let submitting = false;
         body.querySelector('#manual-jrn-form')?.addEventListener('submit', (ev) => {
           ev.preventDefault();
+          if (submitting) return;
           const dAmt = Money.parseToman(body.querySelector('#mj-d-amt').value);
           const cAmt = Money.parseToman(body.querySelector('#mj-c-amt').value);
           if (!dAmt.ok || !cAmt.ok) {
             showToast(dAmt.error || cAmt.error, 'bad');
             return;
           }
+          submitting = true;
           try {
             accRepo.addManualJournal({
               date: body.querySelector('#mj-date').value,
@@ -1113,6 +1148,7 @@ export function renderLedgerTab(container, { summary, accData, role, actor, mask
             showToast('سند تراز در دفتر روزنامه ثبت شد.', 'ok');
             close();
           } catch (err) {
+            submitting = false;
             showToast(err.message, 'bad');
           }
         });

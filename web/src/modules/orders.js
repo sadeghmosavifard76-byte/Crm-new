@@ -1356,8 +1356,12 @@ export function openOrderFormModal(ctx, editId = null, { linkOrder = null, prefi
         });
       });
 
+      let orderFormSubmitting = false;
+      const isNegativeInput = (raw) => /^\s*[-−]/.test(toLatinDigits(String(raw ?? '')));
+
       formEl?.addEventListener('submit', (e) => {
         e.preventDefault();
+        if (orderFormSubmitting) return;
         const rawCustCode = toLatinDigits(custCodeInp?.value || '').replace(/\D/g, '');
         const customerCode = Number(rawCustCode);
         if (!Number.isInteger(customerCode) || customerCode < 1001) {
@@ -1369,7 +1373,25 @@ export function openOrderFormModal(ctx, editId = null, { linkOrder = null, prefi
         const rawDate = body.querySelector('#of-date').value.trim();
         const customerName = cleanText(body.querySelector('#of-name').value, 80);
         const product = cleanText(body.querySelector('#of-product').value, 140);
-        const amount = parseAmount(body.querySelector('#of-amount').value);
+        const rawAmountStr = body.querySelector('#of-amount').value;
+        const rawDepositStr = body.querySelector('#of-deposit').value.trim();
+        const rawBuyCostStr = body.querySelector('#of-buycost').value;
+        const rawShipCostStr = body.querySelector('#of-shipcost').value;
+        if (isNegativeInput(rawAmountStr)) {
+          showToast('مبلغ سفارش نمی‌تواند منفی باشد.', 'bad');
+          body.querySelector('#of-amount')?.focus();
+          return;
+        }
+        if (rawDepositStr && isNegativeInput(rawDepositStr)) {
+          showToast('مبلغ بیعانه نمی‌تواند منفی باشد.', 'bad');
+          body.querySelector('#of-deposit')?.focus();
+          return;
+        }
+        if (isNegativeInput(rawBuyCostStr) || isNegativeInput(rawShipCostStr)) {
+          showToast('هزینه خرید یا ارسال نمی‌تواند منفی باشد.', 'bad');
+          return;
+        }
+        const amount = parseAmount(rawAmountStr);
         const postalCode = body.querySelector('#of-postal').value.trim();
 
         const valid = validateOrderInput({ date: rawDate, customerName, product, amount, postalCode });
@@ -1378,13 +1400,13 @@ export function openOrderFormModal(ctx, editId = null, { linkOrder = null, prefi
           return;
         }
 
-        const depositInput = body.querySelector('#of-deposit').value.trim();
+        const depositInput = rawDepositStr;
         const deposit = depositInput === '' ? valid.amount : parseAmount(depositInput);
         const sups = parseSuppliersList(body.querySelector('#of-suppliers').value, state.lists.suppliers[0]);
         const address = cleanText(body.querySelector('#of-address').value, 240);
         const city = detectCityFromAddress(address, body.querySelector('#of-city').value);
-        const buyCost = parseAmount(body.querySelector('#of-buycost').value);
-        const shipCost = parseAmount(body.querySelector('#of-shipcost').value);
+        const buyCost = parseAmount(rawBuyCostStr);
+        const shipCost = parseAmount(rawShipCostStr);
         const isExchange = body.querySelector('#of-exchange').checked;
         const isDepositOnly = body.querySelector('#of-dpo').checked;
         const barcode = toLatinDigits(cleanText(body.querySelector('#of-barcode')?.value || '', 40)).replace(/\s+/g, '');
@@ -1398,6 +1420,10 @@ export function openOrderFormModal(ctx, editId = null, { linkOrder = null, prefi
           phoneInp?.focus();
           return;
         }
+
+        orderFormSubmitting = true;
+        const submitBtn = formEl.querySelector('button[type="submit"]');
+        if (submitBtn) submitBtn.disabled = true;
 
         // ثبت سطح مشتری پیش از ذخیره سفارش برای تشخیص خودکار ارتقای سطح
         const beforeState = ctx.store.getState();

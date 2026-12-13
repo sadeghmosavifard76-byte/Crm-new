@@ -1107,20 +1107,33 @@ export function openCallFormModal(ctx, preset = {}) {
       phoneEl.addEventListener('input', () => liveDebouncer.run(lookupLive));
       lookupLive();
 
+      let callSubmitting = false;
       body.querySelector('#cf2-cancel')?.addEventListener('click', close);
       body.querySelector('#call-form-v2')?.addEventListener('submit', (e) => {
         e.preventDefault();
+        if (callSubmitting) return;
         const canon = toCanonicalPhone(phoneEl.value);
         if (!canon) {
           showToast('لطفاً شماره موبایل معتبر ایران وارد کنید.', 'bad');
+          phoneEl?.focus();
           return;
         }
+        const rawDurStr = String(body.querySelector('#cf2-dur')?.value ?? '').trim();
+        const rawDurNum = rawDurStr === '' ? 0 : Number(rawDurStr);
+        if (!Number.isFinite(rawDurNum) || rawDurNum < 0) {
+          showToast('مدت تماس نمی‌تواند منفی باشد.', 'bad');
+          body.querySelector('#cf2-dur')?.focus();
+          return;
+        }
+        callSubmitting = true;
+        const submitBtn = body.querySelector('#call-form-v2 button[type="submit"]');
+        if (submitBtn) submitBtn.disabled = true;
         const nowSave = new Date();
         const today = toJalaliISO(nowSave);
         const timeInput = cleanText(body.querySelector('#cf2-time')?.value, 10);
         const timeStr =
           timeInput || `${String(nowSave.getHours()).padStart(2, '0')}:${String(nowSave.getMinutes()).padStart(2, '0')}`;
-        const durationSec = Math.max(0, Math.round(Number(body.querySelector('#cf2-dur')?.value) || 0));
+        const durationSec = Math.max(0, Math.round(rawDurNum));
         const op = role.isAdmin
           ? cleanText(body.querySelector('#cf2-op').value, 50) || activeOp
           : activeOp;

@@ -268,18 +268,22 @@ export function renderCustomersView(root, ctx) {
     analyticsBundle = cachedCalls.analyticsBundle;
   }
 
+  const canImportData = hasPermission(role, 'data.view');
+  const canMsg = hasPermission(role, 'orders.message') || hasPermission(role, 'o.sms');
+  const canCrm = hasPermission(role, 'crm.view');
+
   let bodyHtml = '';
   let listCtx = null;
   if (ui.subTab === 'list') {
-    const built = renderListTab(allProfiles, canEdit, canExportCsv);
+    const built = renderListTab(allProfiles, canEdit, canExportCsv, canImportData);
     bodyHtml = built.html;
     listCtx = built;
   } else if (ui.subTab === 'birthdays') {
-    const built = renderBirthdaysTab(allProfiles);
+    const built = renderBirthdaysTab(allProfiles, canMsg);
     bodyHtml = built.html;
     listCtx = built;
   } else if (ui.subTab === 'club') {
-    const built = renderClubTab(allProfiles);
+    const built = renderClubTab(allProfiles, canMsg);
     bodyHtml = built.html;
     listCtx = built;
   } else if (ui.subTab === 'sales') bodyHtml = renderSalesTab(allProfiles);
@@ -293,10 +297,10 @@ export function renderCustomersView(root, ctx) {
   root.innerHTML = `
     <div class="ws-link-strip" aria-label="فضای کاری مشتری‌ها و ارتباط">
       <button type="button" class="ws-link-pill is-active" data-cus-ws="customers">👥 مشتری‌ها</button>
-      <button type="button" class="ws-link-pill" data-cus-ws="crm">💬 ارتباط با مشتری</button>
+      ${canCrm ? '<button type="button" class="ws-link-pill" data-cus-ws="crm">💬 ارتباط با مشتری</button>' : ''}
       <button type="button" class="ws-link-pill" data-cus-ws="orders">🛍️ سفارش‌ها</button>
     </div>
-    ${shortcutBar}
+    ${canCrm ? shortcutBar : ''}
     <section class="panel">
       ${subTabsBar}
     </section>
@@ -411,7 +415,7 @@ function renderCustomerTableRowHtml(p) {
   </tr>`;
 }
 
-function renderListTab(allProfiles, canEdit, canExportCsv) {
+function renderListTab(allProfiles, canEdit, canExportCsv, canImportData = false) {
   const compiledSearch = compileCustomerSearch(ui.query);
   const seg = ui.segment;
   const dateFrom = ui.dateFrom;
@@ -452,10 +456,10 @@ function renderListTab(allProfiles, canEdit, canExportCsv) {
         </div>
         <div class="toolbar">
           ${renderViewToggleHtml('customers', viewMode)}
-          ${ui.segment === 'churn' && filtered.length ? '<button type="button" class="btn btn-gold btn-sm" id="cus-remind-churn">⏰ یادآوری فردا برای همه</button>' : ''}
+          ${canEdit && ui.segment === 'churn' && filtered.length ? '<button type="button" class="btn btn-gold btn-sm" id="cus-remind-churn">⏰ یادآوری فردا برای همه</button>' : ''}
           ${canEdit ? '<button type="button" class="btn btn-primary btn-sm" id="cus-add-contact">＋ مخاطب جدید</button>' : ''}
           ${canExportCsv ? '<button type="button" class="btn btn-sm" id="cus-export-csv">⬇️ خروجی CSV</button>' : ''}
-          <button type="button" class="btn btn-sm" id="cus-go-import">📥 وارد/صادر کردن داده</button>
+          ${canImportData ? '<button type="button" class="btn btn-sm" id="cus-go-import">📥 وارد/صادر کردن داده</button>' : ''}
         </div>
       </div>
 
@@ -528,7 +532,7 @@ function renderListTab(allProfiles, canEdit, canExportCsv) {
   return { html, items: filtered, shown: visible.length, viewMode };
 }
 
-function renderBirthdayCardHtml(p) {
+function renderBirthdayCardHtml(p, canMsg = true) {
   const when =
     p.daysToBirthday === 0
       ? 'امروز 🎉'
@@ -547,14 +551,14 @@ function renderBirthdayCardHtml(p) {
       <div class="toolbar justify-between">
         ${p.birthdayCalledRecently ? '<span class="pill pill-ok">✓ تماس گرفته شد</span>' : '<span class="small muted">هنوز تماس تبریک ثبت نشده</span>'}
         <div class="toolbar">
-          <button type="button" class="btn btn-sm btn-gold" data-bday-msg="${esc(p.phone)}">💬 پیام تبریک</button>
+          ${canMsg ? `<button type="button" class="btn btn-sm btn-gold" data-bday-msg="${esc(p.phone)}">💬 پیام تبریک</button>` : ''}
           <button type="button" class="btn btn-sm" data-open-profile="${esc(p.phone)}">پروفایل</button>
         </div>
       </div>
     </article>`;
 }
 
-function renderBirthdaysTab(allProfiles) {
+function renderBirthdaysTab(allProfiles, canMsg = true) {
   const withBday = [];
   let todayCnt = 0;
   let d7Cnt = 0;
@@ -585,7 +589,7 @@ function renderBirthdaysTab(allProfiles) {
       ${
         visibleBday.length
           ? `<div class="card-grid" id="cus-bday-container">
-              ${visibleBday.map(renderBirthdayCardHtml).join('')}
+              ${visibleBday.map((p) => renderBirthdayCardHtml(p, canMsg)).join('')}
             </div>`
             + renderLoadMoreFooter({
               buttonId: 'cus-bday-more',
@@ -599,10 +603,10 @@ function renderBirthdaysTab(allProfiles) {
       }
     </section>
   `;
-  return { html, items: withBday, shown: visibleBday.length };
+  return { html, items: withBday, shown: visibleBday.length, canMsg };
 }
 
-function renderClubRowHtml(p, rankIdx) {
+function renderClubRowHtml(p, rankIdx, canMsg = true) {
   return `
     <tr>
       <td><strong>#${faNumber(rankIdx + 1)}</strong></td>
@@ -613,14 +617,14 @@ function renderClubRowHtml(p, rankIdx) {
       <td>${formatToman(p.netSales)}</td>
       <td>
         <div class="toolbar">
-          <button type="button" class="btn btn-sm btn-gold" data-club-msg="${esc(p.phone)}">🏅 پیام امتیاز</button>
+          ${canMsg ? `<button type="button" class="btn btn-sm btn-gold" data-club-msg="${esc(p.phone)}">🏅 پیام امتیاز</button>` : ''}
           <button type="button" class="btn btn-sm" data-open-profile="${esc(p.phone)}">پروفایل</button>
         </div>
       </td>
     </tr>`;
 }
 
-function renderClubTab(allProfiles) {
+function renderClubTab(allProfiles, canMsg = true) {
   const buyers = [];
   let goldCnt = 0;
   let proCnt = 0;
@@ -670,7 +674,7 @@ function renderClubTab(allProfiles) {
             <tr><th>رتبه</th><th>مشتری</th><th>سطح</th><th>امتیاز</th><th>خرید غیرلغو</th><th>فروش خالص</th><th>عملیات</th></tr>
           </thead>
           <tbody id="cus-club-container">
-            ${visible.map((p, idx) => renderClubRowHtml(p, idx)).join('')}
+            ${visible.map((p, idx) => renderClubRowHtml(p, idx, canMsg)).join('')}
           </tbody>
         </table>
       </div>
@@ -684,7 +688,7 @@ function renderClubTab(allProfiles) {
       })}
     </section>
   `;
-  return { html, items: filtered, shown: visible.length };
+  return { html, items: filtered, shown: visible.length, canMsg };
 }
 
 function renderSalesTab(allProfiles) {
@@ -919,7 +923,7 @@ function bindSubTabEvents(root, ctx, allProfiles, analyticsBundle, listCtx = nul
       onAppendSlice: (slice) => {
         root.querySelector('#cus-bday-container')?.insertAdjacentHTML(
           'beforeend',
-          slice.map(renderBirthdayCardHtml).join('')
+          slice.map((p) => renderBirthdayCardHtml(p, listCtx.canMsg)).join('')
         );
       },
     });
@@ -936,7 +940,7 @@ function bindSubTabEvents(root, ctx, allProfiles, analyticsBundle, listCtx = nul
       onAppendSlice: (slice, prevShown) => {
         root.querySelector('#cus-club-container')?.insertAdjacentHTML(
           'beforeend',
-          slice.map((p, idx) => renderClubRowHtml(p, prevShown + idx)).join('')
+          slice.map((p, idx) => renderClubRowHtml(p, prevShown + idx, listCtx.canMsg)).join('')
         );
       },
     });
@@ -1023,15 +1027,26 @@ function openNewContactModal(ctx) {
       </form>
     `,
     onMount(body, close) {
+      let submitting = false;
       body.querySelector('#nc-cancel')?.addEventListener('click', close);
       body.querySelector('#nc-form')?.addEventListener('submit', (e) => {
         e.preventDefault();
+        if (submitting) return;
+        const name = cleanText(body.querySelector('#nc-name').value, 80);
+        if (!name) {
+          showToast('نام و نام خانوادگی مشتری الزامی است.', 'bad');
+          body.querySelector('#nc-name')?.focus();
+          return;
+        }
         const phone = toCanonicalPhone(body.querySelector('#nc-phone').value);
         if (!phone) {
           showToast('شماره موبایل معتبر ایران (۱۱ رقمی با ۰۹) وارد کنید.', 'bad');
+          body.querySelector('#nc-phone')?.focus();
           return;
         }
-        const name = cleanText(body.querySelector('#nc-name').value, 80);
+        submitting = true;
+        const submitBtn = body.querySelector('#nc-form button[type="submit"]');
+        if (submitBtn) submitBtn.disabled = true;
         const city = cleanText(body.querySelector('#nc-city').value, 50);
         const instagram = cleanText(body.querySelector('#nc-ig').value, 50).replace(/^@+/, '');
         const note = cleanText(body.querySelector('#nc-note').value, 500);
