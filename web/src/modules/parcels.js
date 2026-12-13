@@ -256,7 +256,7 @@ export function renderParcelsView(root, ctx) {
         next.focus();
         next.setSelectionRange(pos, pos);
       }
-    }, 200);
+    }, 250);
   });
   root.querySelector('#prc-load-more')?.addEventListener('click', () => {
     parcelsLimit += PARCELS_PAGE_SIZE;
