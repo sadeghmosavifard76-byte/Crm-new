@@ -451,52 +451,124 @@ test(
         }
       });
 
-      await t.test('4) CRM, Customers, Orders, Parcels & all remaining routes on 360px have 0 horizontal overflow and streamlined controls', async () => {
-        // CRM
+      await t.test('4) CRM, Customers, Orders, Packing, Parcels & all remaining routes on 360px: streamlined controls, >=44px targets, Back button closes panels first & 0 overflow', async () => {
+        // CRM: 1 primary button (>=44px), kebab (closes on Back!), 4-tab bar + More, queue content visible on screen 1
         await navMobileRoute(page, 'crm');
         await assertNoHorizontalOverflow(page, 'crm:calls');
-        assert.equal(await page.locator('#crm-new-call-btn').isVisible(), true);
-        assert.equal(await page.locator('#crm-kebab-btn').isVisible(), true);
+        const crmMetrics = await page.evaluate(() => ({
+          newCallH: Math.round(document.querySelector('#crm-new-call-btn')?.getBoundingClientRect().height || 0),
+          kebabH: Math.round(document.querySelector('#crm-kebab-btn')?.getBoundingClientRect().height || 0),
+          tabCount: document.querySelectorAll('.mob-subtabs-4 .mob-stab').length,
+          bodyTop: Math.round(document.querySelector('#crm-tab-body')?.getBoundingClientRect().top || 9999),
+        }));
+        assert.ok(crmMetrics.newCallH >= 44, `CRM primary button height ${crmMetrics.newCallH} < 44px`);
+        assert.ok(crmMetrics.kebabH >= 44, `CRM kebab height ${crmMetrics.kebabH} < 44px`);
+        assert.equal(crmMetrics.tabCount, 4);
+        assert.ok(crmMetrics.bodyTop < 600, `CRM content should be visible on first screen (top=${crmMetrics.bodyTop})`);
+
         await page.click('#crm-kebab-btn');
         assert.equal(await page.locator('#crm-kebab-menu.is-open').isVisible(), true);
-        // Outside click closes kebab menu cleanly
-        await page.click('.crm-head-panel h3');
-        assert.equal(await page.locator('#crm-kebab-menu.is-open').count(), 0);
+        // Phone Back closes open kebab FIRST without leaving CRM page
+        await page.goBack();
+        await page.waitForTimeout(100);
+        assert.equal(await page.locator('#crm-kebab-menu.is-open').count(), 0, 'Back button must close open CRM kebab first');
+        assert.equal(await page.locator('#crm-new-call-btn').isVisible(), true, 'Must remain on CRM after closing kebab via Back');
+
         await page.click('#crm-mob-more-tabs');
         await page.waitForSelector('#app-dialog[open].dialog-bottom-sheet [data-crm-mpick="tastes"]', { timeout: 5000 });
         await page.click('#app-dialog [data-crm-mpick="tastes"]');
         await page.waitForTimeout(120);
         await assertNoHorizontalOverflow(page, 'crm:tastes');
 
-        // Customers
+        // Customers: 1 primary button + kebab, compact shortcut strip, collapsible filter, 4-tab bar + More
         await navMobileRoute(page, 'customers');
         await assertNoHorizontalOverflow(page, 'customers:list');
+        const cusMetrics = await page.evaluate(() => ({
+          addBtnH: Math.round(document.querySelector('#cus-add-contact')?.getBoundingClientRect().height || 0),
+          kebabH: Math.round(document.querySelector('#cus-kebab-btn')?.getBoundingClientRect().height || 0),
+          fltH: Math.round(document.querySelector('#cus-flt-toggle')?.getBoundingClientRect().height || 0),
+          listTop: Math.round(document.querySelector('#cus-list-container')?.getBoundingClientRect().top || 9999),
+        }));
+        assert.ok(cusMetrics.addBtnH >= 44, `Customers primary button height ${cusMetrics.addBtnH} < 44px`);
+        assert.ok(cusMetrics.kebabH >= 44, `Customers kebab height ${cusMetrics.kebabH} < 44px`);
+        assert.ok(cusMetrics.fltH >= 44, `Customers filter toggle height ${cusMetrics.fltH} < 44px`);
+        assert.ok(cusMetrics.listTop < 740, `Customers cards must be visible on first screen (top=${cusMetrics.listTop})`);
+
+        await page.click('#cus-kebab-btn');
+        assert.equal(await page.locator('#cus-kebab-menu.is-open').isVisible(), true);
+        await page.goBack();
+        await page.waitForTimeout(100);
+        assert.equal(await page.locator('#cus-kebab-menu.is-open').count(), 0, 'Back must close Customers kebab first');
+
         await page.click('#cus-mob-more-tabs');
         await page.waitForSelector('#app-dialog[open].dialog-bottom-sheet [data-cus-mpick="report"]', { timeout: 5000 });
         await page.click('#app-dialog [data-cus-mpick="report"]');
         await page.waitForTimeout(120);
         await assertNoHorizontalOverflow(page, 'customers:report');
 
-        // Orders
+        // Orders: 1 primary button (>=44px), kebab opens more-grid & Back closes it first
         await navMobileRoute(page, 'orders');
         await assertNoHorizontalOverflow(page, 'orders');
-        assert.equal(await page.locator('#manualb').isVisible(), true);
+        const ordMetrics = await page.evaluate(() => ({
+          manualH: Math.round(document.querySelector('#manualb')?.getBoundingClientRect().height || 0),
+          moreH: Math.round(document.querySelector('#ord-more-btn')?.getBoundingClientRect().height || 0),
+          listTop: Math.round(document.querySelector('#ord-list-area')?.getBoundingClientRect().top || 9999),
+        }));
+        assert.ok(ordMetrics.manualH >= 44, `Orders primary button height ${ordMetrics.manualH} < 44px`);
+        assert.ok(ordMetrics.moreH >= 44, `Orders more button height ${ordMetrics.moreH} < 44px`);
+        assert.ok(ordMetrics.listTop < 700, `Orders list must be visible on first screen (top=${ordMetrics.listTop})`);
         assert.equal(await page.locator('#ord-import-xlsx-btn').isVisible(), false);
         await page.click('#ord-more-btn');
         await page.waitForSelector('.ord-more-grid #ord-mob-import-xlsx', { timeout: 5000 });
         await assertNoHorizontalOverflow(page, 'orders:more-grid');
-        await page.click('#ord-more-btn');
+        // Back closes open Orders more-grid first
+        await page.goBack();
+        await page.waitForTimeout(120);
+        assert.equal(await page.locator('.ord-more-grid').count(), 0, 'Back must close open Orders more-grid first');
+        // Second Back navigates to previous route (customers)
+        await page.goBack();
+        await page.waitForFunction(
+          () => document.querySelector('.nav-item[data-route="customers"].active') !== null,
+          { timeout: 6000 }
+        );
 
-        // Parcels
+        // Packing: 1 primary button (scan >=44px), kebab menu, 3 status tabs
+        await navMobileRoute(page, 'packing');
+        await assertNoHorizontalOverflow(page, 'packing');
+        const pkMetrics = await page.evaluate(() => ({
+          scanH: Math.round(document.querySelector('#pk-scan-btn')?.getBoundingClientRect().height || 0),
+          kebabH: Math.round(document.querySelector('#pk-kebab-btn')?.getBoundingClientRect().height || 0),
+        }));
+        assert.ok(pkMetrics.scanH >= 44, `Packing primary button height ${pkMetrics.scanH} < 44px`);
+        assert.ok(pkMetrics.kebabH >= 44, `Packing kebab height ${pkMetrics.kebabH} < 44px`);
+        await page.click('#pk-kebab-btn');
+        assert.equal(await page.locator('#pk-kebab-menu.is-open').isVisible(), true);
+        await page.goBack();
+        await page.waitForTimeout(100);
+        assert.equal(await page.locator('#pk-kebab-menu.is-open').count(), 0);
+
+        // Parcels: 1 primary button + kebab + compact 3-col KPIs
         await navMobileRoute(page, 'parcels');
         await assertNoHorizontalOverflow(page, 'parcels');
-        assert.equal(await page.locator('#prc-import-btn').isVisible(), true);
-        assert.equal(await page.locator('#prc-kebab-btn').isVisible(), true);
+        const prcMetrics = await page.evaluate(() => ({
+          importH: Math.round(document.querySelector('#prc-import-btn')?.getBoundingClientRect().height || 0),
+          kebabH: Math.round(document.querySelector('#prc-kebab-btn')?.getBoundingClientRect().height || 0),
+          kpiCols: (() => {
+            const el = document.querySelector('.mob-kpi-3');
+            return el ? getComputedStyle(el).gridTemplateColumns.trim().split(/\s+/).length : 0;
+          })(),
+        }));
+        assert.ok(prcMetrics.importH >= 44, `Parcels primary button height ${prcMetrics.importH} < 44px`);
+        assert.ok(prcMetrics.kebabH >= 44, `Parcels kebab height ${prcMetrics.kebabH} < 44px`);
+        assert.equal(prcMetrics.kpiCols, 3, 'Parcels top KPIs must sit in 1 compact 3-column row on mobile');
         await page.click('#prc-kebab-btn');
         assert.equal(await page.locator('#prc-kebab-menu.is-open').isVisible(), true);
+        await page.goBack();
+        await page.waitForTimeout(100);
+        assert.equal(await page.locator('#prc-kebab-menu.is-open').count(), 0);
 
-        // Remaining routes
-        for (const r of ['today', 'packing', 'analytics', 'data', 'tools']) {
+        // Remaining routes (Today, Analytics, DataBackup, Tools)
+        for (const r of ['today', 'analytics', 'data', 'tools']) {
           await navMobileRoute(page, r);
           await page.waitForTimeout(120);
           await assertNoHorizontalOverflow(page, r);

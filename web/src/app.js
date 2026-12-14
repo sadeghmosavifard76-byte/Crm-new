@@ -4,7 +4,7 @@ import { store } from './core/store.js';
 import { esc, hasPermission, can, sessionStore } from './core/security.js';
 import { faNumber, todayLongPersian, daysUntilJalaliBirthday, toJalaliISO } from './core/jalali.js';
 import { getActiveAdapter } from './services/backendAdapter.js';
-import { showToast, closeDialog } from './ui/feedback.js';
+import { showToast, closeDialog, pushOverlayHistory } from './ui/feedback.js';
 
 const moduleCache = new Map();
 const pendingLoads = new Map();
@@ -641,7 +641,11 @@ function navigate(routeKey, { pushHistory = true } = {}) {
     routeHistoryStack.push(routeKey);
     if (routeHistoryStack.length > 25) routeHistoryStack.shift();
     try {
-      window.history?.pushState({ __empRoute: routeKey }, '');
+      if (window.history?.state?.__empOverlay) {
+        window.history.replaceState({ __empRoute: routeKey }, '');
+      } else {
+        window.history?.pushState({ __empRoute: routeKey }, '');
+      }
     } catch {
       // Ignore restricted history
     }
@@ -788,7 +792,7 @@ function bindGlobalEvents() {
     ctx.actions.openOrderForm();
   });
 
-  // دکمه بازگشت مرورگر/موبایل: ابتدا پنجره/شیت باز را می‌بندد، سپس به صفحه قبلی برمی‌گردد
+  // دکمه بازگشت مرورگر/موبایل: ابتدا پنجره/شیت/منو/پنل باز را می‌بندد، سپس به صفحه قبلی برمی‌گردد
   window.addEventListener('popstate', (e) => {
     const dlg = document.getElementById('app-dialog');
     if (dlg && dlg.open) {
@@ -800,13 +804,41 @@ function bindGlobalEvents() {
       closeUserMenu();
       return;
     }
-    const openKebab = document.querySelector('.mob-kebab-menu.is-open');
-    if (openKebab) {
-      openKebab.classList.remove('is-open');
+    const openKebabs = document.querySelectorAll('.mob-kebab-menu.is-open');
+    if (openKebabs.length) {
+      openKebabs.forEach((m) => {
+        m.classList.remove('is-open');
+        m.closest('.mob-kebab-wrap')?.querySelector('.mob-kebab-btn')?.setAttribute('aria-expanded', 'false');
+      });
+      return;
+    }
+    const dialMenu = document.getElementById('quick-dial-menu');
+    if (dialMenu && !dialMenu.hidden) {
+      dialMenu.hidden = true;
+      document.getElementById('quick-dial-fab')?.classList.remove('is-open');
+      return;
+    }
+    const openOrdMore = document.querySelector('.ord-more-grid');
+    if (openOrdMore) {
+      document.getElementById('ord-more-btn')?.click();
+      return;
+    }
+    const openOrdAdv = document.querySelector('.ord-adv-grid');
+    if (openOrdAdv) {
+      document.getElementById('advbtn')?.click();
+      return;
+    }
+    const openMobFlt = document.querySelector('.mob-flt-body.is-open');
+    if (openMobFlt) {
+      openMobFlt.classList.remove('is-open');
+      openMobFlt.closest('.panel')?.querySelector('.mob-flt-toggle')?.setAttribute('aria-expanded', 'false');
       return;
     }
     const stateRoute = e.state?.__empRoute;
     if (stateRoute && ROUTES[stateRoute] && stateRoute !== currentRoute) {
+      if (routeHistoryStack[routeHistoryStack.length - 1] === currentRoute && routeHistoryStack.length > 1) {
+        routeHistoryStack.pop();
+      }
       navigate(stateRoute, { pushHistory: false });
       return;
     }
@@ -868,6 +900,7 @@ function bindGlobalEvents() {
       renderUserMenuPopover();
       userMenuPop.hidden = false;
       userMenuBtn.setAttribute('aria-expanded', 'true');
+      pushOverlayHistory('user-menu');
     } else {
       closeUserMenu();
     }

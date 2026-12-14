@@ -13,7 +13,7 @@ import { faNumber, normalizePersian, displayJalali, toJalaliISO } from '../core/
 import { ordersMetaRepo, matchAll, applyMatch } from '../core/ordersEngine.js';
 import { parsePostalReceiptText } from '../services/importExport.js';
 import { extractReceiptFromFile, openPostalPrintModal } from '../services/pdfReceiptService.js';
-import { openDialog, showToast, renderBarList } from '../ui/feedback.js';
+import { openDialog, showToast, renderBarList, pushOverlayHistory } from '../ui/feedback.js';
 import {
   getSavedViewMode,
   renderViewToggleHtml,
@@ -89,7 +89,7 @@ export function renderParcelsView(root, ctx) {
       <button type="button" class="ws-link-pill active" data-ws-nav="parcels">📮 ارسال و پست</button>
     </div>
 
-    <section class="kpi-grid">
+    <section class="kpi-grid mob-kpi-3">
       <div class="kpi-card info">
         <span class="kpi-label">کل مرسوله‌های ثبت‌شده</span>
         <strong class="kpi-value">${faNumber(state.parcels.length)}</strong>
@@ -129,10 +129,10 @@ export function renderParcelsView(root, ctx) {
           placeholder="جستجوی هوشمند نام، فامیلی، شهر یا بخشی از کد رهگیری..."
           value="${esc(searchQuery)}"
         />
-        <div class="chip-bar">
+        <div class="chip-bar mob-subtabs-3" role="tablist">
           <button type="button" class="chip ${matchFilter === 'all' ? 'active' : ''}" data-pm="all">همه</button>
-          <button type="button" class="chip ${matchFilter === 'linked' ? 'active' : ''}" data-pm="linked">متصل به سفارش</button>
-          <button type="button" class="chip ${matchFilter === 'unlinked' ? 'active' : ''}" data-pm="unlinked">بدون سفارش</button>
+          <button type="button" class="chip ${matchFilter === 'linked' ? 'active' : ''}" data-pm="linked">متصل</button>
+          <button type="button" class="chip ${matchFilter === 'unlinked' ? 'active' : ''}" data-pm="unlinked">آزاد</button>
         </div>
       </div>
 
@@ -251,6 +251,7 @@ export function renderParcelsView(root, ctx) {
     e.stopPropagation();
     const isOpen = prcKebabMenu?.classList.toggle('is-open');
     prcKebabBtn.setAttribute('aria-expanded', String(Boolean(isOpen)));
+    if (isOpen) pushOverlayHistory('prc-kebab');
   });
 
   root.querySelector('#prc-barcode-queue-btn')?.addEventListener('click', () => {

@@ -6111,6 +6111,17 @@ body.gate-locked .main-content,body.gate-locked header,body.gate-locked nav{visi
   gap: 6px;
 }
 
+.mob-flt-toggle {
+  display: none;
+}
+
+.mob-flt-body {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
 @media (max-width: 780px) {
   /* Hide desktop-only Accounting toolbar & tables; show mobile-first variants */
   .acc-desk-toolbar,
@@ -6362,7 +6373,173 @@ body.gate-locked .main-content,body.gate-locked header,body.gate-locked nav{visi
 
   .mob-kebab-menu .btn {
     width: 100%;
+    min-height: 44px;
     justify-content: flex-start;
+  }
+
+  .mob-kebab-menu .view-toggle {
+    width: 100%;
+  }
+
+  .mob-kebab-menu .view-toggle .vt-btn {
+    flex: 1 1 0;
+    min-height: 44px;
+  }
+
+  /* Stage 4: Compact first-screen layout & >=44px touch targets across CRM & all sections */
+  .crm-head-panel,
+  .pk-head-panel,
+  .ord-controls-panel {
+    padding: 10px;
+    gap: 8px;
+  }
+
+  .crm-top-actions,
+  .cus-head-actions,
+  .pk-top-actions {
+    width: auto !important;
+    flex-wrap: nowrap !important;
+    gap: 6px;
+  }
+
+  #crm-new-call-btn,
+  #prc-import-btn,
+  #pk-scan-btn,
+  #cus-add-contact,
+  #manualb,
+  #ord-more-btn,
+  #advbtn,
+  .ord-filter-subrow .select {
+    min-height: 44px;
+  }
+
+  #ord-more-btn {
+    min-width: 44px;
+    font-size: 1.15rem;
+    font-weight: 800;
+  }
+
+  .mob-flt-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+
+  .mob-flt-body {
+    display: none;
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding-top: 4px;
+  }
+
+  .mob-flt-body.is-open {
+    display: flex;
+  }
+
+  .mob-scroll-chips {
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+    max-width: 100%;
+  }
+
+  .mob-scroll-chips::-webkit-scrollbar {
+    display: none;
+  }
+
+  .mob-scroll-chips .chip {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .mob-subtabs-3 {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    width: 100%;
+  }
+
+  .mob-subtabs-3 .chip {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 4px 4px;
+    font-size: 0.74rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .mob-kpi-3 {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .mob-kpi-3 .kpi-card {
+    padding: 8px 6px;
+    min-width: 0;
+    gap: 2px;
+  }
+
+  .mob-kpi-3 .kpi-label {
+    font-size: 0.67rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .mob-kpi-3 .kpi-value {
+    font-size: 0.96rem;
+  }
+
+  /* Customers compact horizontal shortcut pill bar on mobile (keeps list on first screen) */
+  .kpi-grid.cus-shortcut-strip {
+    display: flex !important;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    gap: 6px;
+    padding: 2px 0;
+  }
+
+  .kpi-grid.cus-shortcut-strip::-webkit-scrollbar {
+    display: none;
+  }
+
+  .kpi-grid.cus-shortcut-strip .kpi-card {
+    flex: 0 0 auto;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    min-height: 44px;
+    border-radius: 12px;
+  }
+
+  .kpi-grid.cus-shortcut-strip .kpi-sub {
+    display: none;
+  }
+
+  .kpi-grid.cus-shortcut-strip .kpi-label {
+    font-size: 0.73rem;
+    white-space: nowrap;
+  }
+
+  .kpi-grid.cus-shortcut-strip .kpi-value {
+    font-size: 0.86rem;
   }
 
   /* Orders: Single-line Horizontal Scroll for Status Chips & Date Presets on Mobile */

@@ -56,7 +56,7 @@ import { crmRepo, toCanonicalPhone, buildAllCustomerProfiles } from '../core/crm
 import { calculateCustomerTier, getTierRank, renderTierBadgeButton } from '../core/tiers.js';
 import { calculateOrderPaymentStatus, renderPaymentStatusPillsHtml } from '../core/paymentStatus.js';
 import { attachJalaliPickers, attachTomanFormatter, playNotificationChime } from '../ui/jalaliPicker.js';
-import { openDialog, showToast } from '../ui/feedback.js';
+import { openDialog, showToast, pushOverlayHistory } from '../ui/feedback.js';
 import { contactActionsHtml } from '../ui/contactActions.js';
 import {
   getSavedViewMode,
@@ -342,7 +342,7 @@ export function renderOrdersView(root, ctx) {
       <div class="ord-top-head">
         <div class="ord-top-title">
           <h3>🛍️ سفارش‌ها</h3>
-          <span class="ord-top-stat">${faNumber(list.length)} سفارش · <strong>${formatCompactTomanSummary(totalAmount)}</strong></span>
+          <span class="ord-top-stat">${faNumber(list.length)} سفارش · <strong class="toman-amt">${formatCompactTomanSummary(totalAmount)}</strong></span>
         </div>
         <div class="ord-top-actions">
           ${canManual ? '<button type="button" class="btn btn-primary btn-xs" id="manualb">＋ سفارش</button>' : ''}
@@ -522,7 +522,7 @@ export function renderOrdersView(root, ctx) {
     <div class="ord-summary-strip">
       <div class="ord-summary-text">
         <strong>${faNumber(list.length)} سفارش</strong>
-        <span class="muted">، ${formatCompactTomanSummary(totalAmount)}</span>
+        <span class="muted toman-amt">، ${formatCompactTomanSummary(totalAmount)}</span>
       </div>
       ${renderViewToggleHtml('orders', viewMode)}
     </div>
@@ -560,6 +560,7 @@ export function renderOrdersView(root, ctx) {
   root.querySelector('#ord-mob-barcode-queue')?.addEventListener('click', () => openBarcodeQueueModal(ctx));
   root.querySelector('#ord-more-btn')?.addEventListener('click', () => {
     filters.showMoreMenu = !filters.showMoreMenu;
+    if (filters.showMoreMenu) pushOverlayHistory('ord-more');
     renderOrdersView(root, ctx);
   });
   root.querySelector('#ord-export-csv-btn')?.addEventListener('click', () => {
@@ -595,6 +596,7 @@ export function renderOrdersView(root, ctx) {
 
   root.querySelector('#advbtn')?.addEventListener('click', () => {
     filters.showAdvanced = !filters.showAdvanced;
+    if (filters.showAdvanced) pushOverlayHistory('ord-adv');
     renderOrdersView(root, ctx);
   });
   root.querySelector('#ord-flag-btn')?.addEventListener('click', () => {

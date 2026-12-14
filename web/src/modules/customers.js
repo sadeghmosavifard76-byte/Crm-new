@@ -36,7 +36,7 @@ import {
 import { attachJalaliPickers } from '../ui/jalaliPicker.js';
 import { renderTierBadgeButton } from '../core/tiers.js';
 import { formatCustomerRemainingBadge } from '../core/paymentStatus.js';
-import { openDialog, showToast, renderBarList } from '../ui/feedback.js';
+import { openDialog, showToast, renderBarList, pushOverlayHistory } from '../ui/feedback.js';
 import {
   getSavedViewMode,
   renderViewToggleHtml,
@@ -223,7 +223,7 @@ export function renderCustomersView(root, ctx) {
   const queue = buildDailyCallQueue(allProfiles);
 
   const shortcutBar = `
-    <section class="kpi-grid acc-kpi-2x2">
+    <section class="kpi-grid acc-kpi-2x2 cus-shortcut-strip">
       <button type="button" class="kpi-card gold-bar" data-jump-queue="birthday">
         <span class="kpi-label">🎂 تولد ۷ روز</span>
         <strong class="kpi-value">${faNumber(queue.birthday.length)}</strong>
@@ -431,7 +431,7 @@ function renderCustomerCardHtml(p) {
       p.city ? `<span>📍 ${esc(p.city)}</span>` : '',
       p.lastOrderDate ? `<span>آخرین خرید: ${displayJalali(p.lastOrderDate)}</span>` : '',
     ],
-    financeHtml: `<div class="toolbar justify-between"><span>فروش خالص: <strong>${formatToman(p.netSales)}</strong></span><span class="toolbar gap-xs">${p.tags.slice(0, 2).map((t) => `<span class="pill pill-${esc(t.tone)}">${esc(t.label)}</span>`).join('')}</span></div>`,
+    financeHtml: `<div class="toolbar justify-between"><span>فروش خالص: <strong class="toman-amt">${formatToman(p.netSales)}</strong></span><span class="toolbar gap-xs">${p.tags.slice(0, 2).map((t) => `<span class="pill pill-${esc(t.tone)}">${esc(t.label)}</span>`).join('')}</span></div>`,
     stripHtml: p.lapsedSubtitle ? `<div class="small pill pill-warn">🕰️ ${esc(p.lapsedSubtitle)}</div>` : '',
   });
 }
@@ -498,16 +498,21 @@ function renderListTab(allProfiles, canEdit, canExportCsv, canImportData = false
             کل پروفایل‌ها: ${faNumber(allProfiles.length)} · خریداران: ${faNumber(buyersCnt)} · مخاطبان و سرنخ‌ها: ${faNumber(leadsCnt)} · پرسشنامه: ${faNumber(questCnt)} · معرفی‌شده: ${faNumber(refCnt)}
           </p>
         </div>
-        <div class="toolbar">
-          ${renderViewToggleHtml('customers', viewMode)}
-          ${canEdit && ui.segment === 'churn' && filtered.length ? '<button type="button" class="btn btn-gold btn-sm" id="cus-remind-churn">⏰ یادآوری فردا برای همه</button>' : ''}
+        <div class="toolbar cus-head-actions">
           ${canEdit ? '<button type="button" class="btn btn-primary btn-sm" id="cus-add-contact">＋ مخاطب جدید</button>' : ''}
-          ${canExportCsv ? '<button type="button" class="btn btn-sm" id="cus-export-csv">⬇️ خروجی CSV</button>' : ''}
-          ${canImportData ? '<button type="button" class="btn btn-sm" id="cus-go-import">📥 وارد/صادر کردن داده</button>' : ''}
+          <div class="mob-kebab-wrap">
+            <button type="button" class="btn btn-sm mob-kebab-btn" id="cus-kebab-btn" aria-label="امکانات بیشتر مشتری‌ها" aria-expanded="false">⋮</button>
+            <div class="mob-kebab-menu" id="cus-kebab-menu">
+              ${renderViewToggleHtml('customers', viewMode)}
+              ${canEdit && ui.segment === 'churn' && filtered.length ? '<button type="button" class="btn btn-gold btn-sm" id="cus-remind-churn">⏰ یادآوری فردا برای همه</button>' : ''}
+              ${canExportCsv ? '<button type="button" class="btn btn-sm" id="cus-export-csv">⬇️ خروجی CSV</button>' : ''}
+              ${canImportData ? '<button type="button" class="btn btn-sm" id="cus-go-import">📥 وارد/صادر کردن داده</button>' : ''}
+            </div>
+          </div>
         </div>
       </div>
 
-      <div class="toolbar">
+      <div class="toolbar cus-search-row">
         <input
           type="search"
           class="input search-grow"
@@ -515,22 +520,25 @@ function renderListTab(allProfiles, canEdit, canExportCsv, canImportData = false
           placeholder="جستجو: نام، شماره، شهر، محصول، تاریخ، «مشتری ۱۰۰۱» یا «سفارش ۱۰۰۱»..."
           value="${esc(ui.query)}"
         />
-        <select class="select w-date" id="cus-sort">
-          <option value="latest" ${ui.sortBy === 'latest' ? 'selected' : ''}>جدیدترین خرید</option>
-          <option value="net" ${ui.sortBy === 'net' ? 'selected' : ''}>بیشترین خرید خالص</option>
-          <option value="points" ${ui.sortBy === 'points' ? 'selected' : ''}>بیشترین امتیاز باشگاه</option>
-          <option value="orders" ${ui.sortBy === 'orders' ? 'selected' : ''}>بیشترین تعداد سفارش</option>
-          <option value="name" ${ui.sortBy === 'name' ? 'selected' : ''}>نام الفبایی (فارسی)</option>
-        </select>
-        <div class="toolbar">
-          <input class="input ltr w-date" id="cus-dfrom" placeholder="آخرین خرید از" value="${esc(ui.dateFrom)}" />
-          <button type="button" class="btn btn-sm" data-jalali-trigger="cus-dfrom" aria-label="تقویم شروع">📅</button>
-          <input class="input ltr w-date" id="cus-dto" placeholder="تا تاریخ" value="${esc(ui.dateTo)}" />
-          <button type="button" class="btn btn-sm" data-jalali-trigger="cus-dto" aria-label="تقویم پایان">📅</button>
+        <button type="button" class="btn btn-sm mob-flt-toggle ${ui.dateFrom || ui.dateTo || ui.sortBy !== 'latest' ? 'btn-primary' : ''}" id="cus-flt-toggle" aria-expanded="false" aria-label="فیلتر و مرتب‌سازی مشتری‌ها">🔍 فیلتر</button>
+        <div class="toolbar mob-flt-body" id="cus-flt-body">
+          <select class="select w-date" id="cus-sort">
+            <option value="latest" ${ui.sortBy === 'latest' ? 'selected' : ''}>جدیدترین خرید</option>
+            <option value="net" ${ui.sortBy === 'net' ? 'selected' : ''}>بیشترین خرید خالص</option>
+            <option value="points" ${ui.sortBy === 'points' ? 'selected' : ''}>بیشترین امتیاز باشگاه</option>
+            <option value="orders" ${ui.sortBy === 'orders' ? 'selected' : ''}>بیشترین تعداد سفارش</option>
+            <option value="name" ${ui.sortBy === 'name' ? 'selected' : ''}>نام الفبایی (فارسی)</option>
+          </select>
+          <div class="toolbar">
+            <input class="input ltr w-date" id="cus-dfrom" placeholder="آخرین خرید از" value="${esc(ui.dateFrom)}" />
+            <button type="button" class="btn btn-sm" data-jalali-trigger="cus-dfrom" aria-label="تقویم شروع">📅</button>
+            <input class="input ltr w-date" id="cus-dto" placeholder="تا تاریخ" value="${esc(ui.dateTo)}" />
+            <button type="button" class="btn btn-sm" data-jalali-trigger="cus-dto" aria-label="تقویم پایان">📅</button>
+          </div>
         </div>
       </div>
 
-      <div class="chip-bar">
+      <div class="chip-bar mob-scroll-chips">
         ${SEGMENT_CHIPS.map((c) => {
           const cnt = segCounts[c.key] || 0;
           return `<button type="button" class="chip ${ui.segment === c.key ? 'active' : ''}" data-cseg="${esc(c.key)}">
@@ -911,6 +919,28 @@ function bindSubTabEvents(root, ctx, allProfiles, analyticsBundle, listCtx = nul
         next.setSelectionRange(pos, pos);
       }
     }, SEARCH_DEBOUNCE_MS);
+  });
+
+  const cusKebabBtn = root.querySelector('#cus-kebab-btn');
+  const cusKebabMenu = root.querySelector('#cus-kebab-menu');
+  cusKebabBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const isOpen = cusKebabMenu?.classList.toggle('is-open');
+    cusKebabBtn.setAttribute('aria-expanded', String(Boolean(isOpen)));
+    if (isOpen) pushOverlayHistory('cus-kebab');
+  });
+  cusKebabMenu?.addEventListener('click', (e) => {
+    if (e.target.closest('button')) {
+      cusKebabMenu.classList.remove('is-open');
+      cusKebabBtn?.setAttribute('aria-expanded', 'false');
+    }
+  });
+  const cusFltToggle = root.querySelector('#cus-flt-toggle');
+  const cusFltBody = root.querySelector('#cus-flt-body');
+  cusFltToggle?.addEventListener('click', () => {
+    const isOpen = cusFltBody?.classList.toggle('is-open');
+    cusFltToggle.setAttribute('aria-expanded', String(Boolean(isOpen)));
+    if (isOpen) pushOverlayHistory('cus-flt');
   });
 
   root.querySelector('#cus-sort')?.addEventListener('change', (e) => {

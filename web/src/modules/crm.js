@@ -40,7 +40,7 @@ import {
 } from '../core/crmAnalytics.js';
 import { isPrivateAccessAllowed } from './customers.js';
 import { attachJalaliPickers } from '../ui/jalaliPicker.js';
-import { openDialog, showToast, renderBarList } from '../ui/feedback.js';
+import { openDialog, showToast, renderBarList, pushOverlayHistory } from '../ui/feedback.js';
 import { contactActionsHtml } from '../ui/contactActions.js';
 import {
   getSavedViewMode,
@@ -218,6 +218,7 @@ export function renderCrmView(root, ctx) {
     e.stopPropagation();
     const isOpen = kebabMenu?.classList.toggle('is-open');
     kebabBtn.setAttribute('aria-expanded', String(Boolean(isOpen)));
+    if (isOpen) pushOverlayHistory('crm-kebab');
   });
 
   root.querySelector('#crm-new-call-btn')?.addEventListener('click', () => openCallFormModal(ctx));
@@ -362,7 +363,7 @@ function renderCallsDeskTab(state, queue) {
         ${renderViewToggleHtml('crm', viewMode)}
       </div>
 
-      <div class="chip-bar">
+      <div class="chip-bar mob-scroll-chips">
         <button type="button" class="chip ${crmUi.queueBucket === 'all' ? 'active' : ''}" data-qbuck="all">
           همه صف (${faNumber(allRows.length)})
         </button>

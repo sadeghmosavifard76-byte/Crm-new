@@ -18,6 +18,30 @@ export function showToast(message, tone = 'default', durationMs = 3200) {
 
 let modalHistoryPushed = false;
 
+export function pushOverlayHistory(tag = 'overlay') {
+  if (typeof window === 'undefined' || !window.history?.pushState) return;
+  try {
+    if (window.history.state?.__empOverlay) return;
+    window.history.pushState({ ...(window.history.state || {}), __empOverlay: tag }, '');
+  } catch {
+    // Ignore restricted history environments
+  }
+}
+
+export function clearOverlayHistoryTag() {
+  if (typeof window === 'undefined' || !window.history?.replaceState) return;
+  try {
+    if (window.history.state?.__empOverlay) {
+      const nextState = { ...window.history.state };
+      delete nextState.__empOverlay;
+      delete nextState.__empModal;
+      window.history.replaceState(nextState, '');
+    }
+  } catch {
+    // Ignore restricted history environments
+  }
+}
+
 export function isDialogOpen() {
   const dialog = document.getElementById('app-dialog');
   return Boolean(dialog && dialog.open);
@@ -50,13 +74,9 @@ export function openDialog({
 
   if (!wasOpen) {
     dialog.showModal();
-    if (!modalHistoryPushed && typeof window !== 'undefined' && window.history?.pushState) {
-      try {
-        window.history.pushState({ ...(window.history.state || {}), __empModal: true }, '');
-        modalHistoryPushed = true;
-      } catch {
-        // Ignore restricted history environments
-      }
+    if (!modalHistoryPushed) {
+      pushOverlayHistory('dialog');
+      modalHistoryPushed = true;
     }
   }
 }
@@ -73,15 +93,7 @@ export function closeDialog({ fromPopState = false } = {}) {
     modalHistoryPushed = false;
   } else if (modalHistoryPushed) {
     modalHistoryPushed = false;
-    try {
-      if (typeof window !== 'undefined' && window.history?.state?.__empModal) {
-        const nextState = { ...window.history.state };
-        delete nextState.__empModal;
-        window.history.replaceState(nextState, '');
-      }
-    } catch {
-      // Ignore restricted history environments
-    }
+    clearOverlayHistoryTag();
   }
 }
 
