@@ -65,27 +65,17 @@ const ROLE_CREDS = {
 async function loginAs(page, baseUrl, roleKey) {
   const cred = ROLE_CREDS[roleKey];
   await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#gate-email', { state: 'visible', timeout: 15000 });
+  await page.fill('#gate-email', cred.email);
+  await page.fill('#gate-pass', cred.pass);
+  await page.click('#gate-btn');
   await page.waitForFunction(
     () => {
-      const gate = document.querySelector('#login-gate');
-      const gateOpen = Boolean(gate && !gate.hidden && getComputedStyle(gate).display !== 'none' && document.querySelector('#gate-email'));
-      const appReady = Boolean(document.querySelector('#view-root > *'));
-      return gateOpen || appReady;
+      const g = document.querySelector('#login-gate');
+      return (!g || g.hidden || getComputedStyle(g).display === 'none') && Boolean(document.querySelector('#view-root > *'));
     },
     { timeout: 15000 }
   );
-  if (await page.locator('#login-gate').isVisible().catch(() => false)) {
-    await page.fill('#gate-email', cred.email);
-    await page.fill('#gate-pass', cred.pass);
-    await page.click('#gate-btn');
-    await page.waitForFunction(
-      () => {
-        const g = document.querySelector('#login-gate');
-        return (!g || g.hidden || getComputedStyle(g).display === 'none') && Boolean(document.querySelector('#view-root > *'));
-      },
-      { timeout: 15000 }
-    );
-  }
 }
 
 async function assertNoHorizontalOverflow(page, label) {

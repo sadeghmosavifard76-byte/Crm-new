@@ -499,89 +499,21 @@ function closeUserMenu() {
 function renderUserMenuPopover() {
   const pop = document.getElementById('user-menu-popover');
   if (!pop) return;
-  const state = store.getState();
-  const role = store.getRoleState();
-  const isAdmin = role.role === 'admin' || can(role, 'admin.roles');
-  const sessUser = sessionStore.getUser();
-  const opName = state.settings.operatorName || 'همکار';
-  const matchedUser = (state.users || []).find(
-    (u) => (u.name || '').trim().toLowerCase() === opName.trim().toLowerCase()
+  loadMobileMoreMod().then((m) =>
+    m.renderUserMenuPopoverDom({
+      pop,
+      store,
+      sessionStore,
+      ctx,
+      closeUserMenu,
+      loadLoginGateMod,
+      refreshConnectionBadge,
+      renderCurrentView,
+      dataBackupAttr: 'id="um-data-backup"',
+      widgetAttr: 'id="um-widget"',
+      widgetSel: '#um-widget',
+    })
   );
-  const email = sessUser?.email || matchedUser?.email || '';
-  const isRest = state.settings.backendMode === 'rest';
-  const isAuthed = sessionStore.isAuthenticated();
-
-  const canData = hasPermission(role, 'data.view');
-  const canTools = hasPermission(role, 'admin.roles');
-
-  pop.innerHTML = `
-    <div class="um-head">
-      <div class="um-avatar" aria-hidden="true">${esc(opName.trim().charAt(0) || 'ک')}</div>
-      <div class="um-ident">
-        <strong>${esc(opName)}</strong>
-        ${email ? `<span class="um-email ltr">${esc(email)}</span>` : ''}
-        <span class="pill pill-gold um-role">${esc(role.label)}</span>
-      </div>
-    </div>
-    <div class="um-list">
-      ${canData ? '<button type="button" class="um-item" id="um-data-backup" role="menuitem"><span>💾</span><span>پشتیبان و سرور</span></button>' : ''}
-      ${canTools ? '<button type="button" class="um-item" id="um-account" role="menuitem"><span>⚙️</span><span>تیم و تنظیمات</span></button>' : ''}
-      ${isAdmin ? '<button type="button" class="um-item" id="um-audit" role="menuitem"><span>📜</span><span>گزارش فعالیت‌ها</span></button>' : ''}
-      <button type="button" class="um-item" id="um-widget" role="menuitem"><span>✨</span><span>تنظیمات ویجت من</span></button>
-      ${
-        !isAuthed && !isAdmin
-          ? '<button type="button" class="um-item" id="um-local-admin" role="menuitem"><span>👑</span><span>بازگشت به حالت مدیر محلی</span></button>'
-          : ''
-      }
-      <hr class="divider" />
-      <button type="button" class="um-item um-danger" id="um-logout" role="menuitem">
-        <span>🚪</span><span>${isRest && !isAuthed ? 'ورود به حساب سرور' : 'خروج از حساب'}</span>
-      </button>
-    </div>
-  `;
-
-  pop.querySelector('#um-data-backup')?.addEventListener('click', () => {
-    closeUserMenu();
-    ctx.actions.openDataBackupSection('status');
-  });
-  pop.querySelector('#um-account')?.addEventListener('click', () => {
-    closeUserMenu();
-    ctx.actions.openToolsSection('perms');
-  });
-  pop.querySelector('#um-audit')?.addEventListener('click', () => {
-    closeUserMenu();
-    ctx.actions.openToolsSection('audit');
-  });
-  pop.querySelector('#um-widget')?.addEventListener('click', () => {
-    closeUserMenu();
-    ctx.actions.openWidgetSettings('icons');
-  });
-  pop.querySelector('#um-local-admin')?.addEventListener('click', () => {
-    closeUserMenu();
-    if (sessionStore.isAuthenticated()) return;
-    store.update((s) => {
-      s.settings.activeRoleKey = 'admin';
-    }, 'بازگشت به نقش مدیر محلی');
-    showToast('حالت محلی به «مدیر کل» بازگشت.', 'ok');
-  });
-  pop.querySelector('#um-logout')?.addEventListener('click', () => {
-    closeUserMenu();
-    if (sessionStore.isAuthenticated()) {
-      loadLoginGateMod().then((m) => m.logoutAndReload());
-    } else if (store.getState().settings.backendMode === 'rest') {
-      loadLoginGateMod()
-        .then((m) => m.requireLogin())
-        .then(() => {
-          refreshConnectionBadge();
-          renderCurrentView();
-        });
-    } else if (canTools) {
-      ctx.actions.openToolsSection('role');
-      showToast('برای تغییر کاربر یا نقش محلی، بخش «نام و نقش شما» را ویرایش کنید.', 'ok');
-    } else {
-      showToast('در حالت محلی برای تغییر نقش، از گزینه «بازگشت به حالت مدیر محلی» استفاده کنید.', 'ok');
-    }
-  });
 }
 
 function renderLoadingPlaceholder(root, title, subtitle = 'لطفاً چند لحظه صبر کنید...') {
