@@ -223,32 +223,40 @@ export function renderCustomersView(root, ctx) {
   const queue = buildDailyCallQueue(allProfiles);
 
   const shortcutBar = `
-    <section class="kpi-grid">
+    <section class="kpi-grid acc-kpi-2x2">
       <button type="button" class="kpi-card gold-bar" data-jump-queue="birthday">
-        <span class="kpi-label">🎂 تولد ۷ روز آینده</span>
+        <span class="kpi-label">🎂 تولد ۷ روز</span>
         <strong class="kpi-value">${faNumber(queue.birthday.length)}</strong>
-        <span class="kpi-sub">کلیک برای صف تماس تولد</span>
+        <span class="kpi-sub">صف تماس تولد</span>
       </button>
       <button type="button" class="kpi-card warn" data-jump-queue="reminder">
         <span class="kpi-label">🔔 پیگیری امروز</span>
         <strong class="kpi-value">${faNumber(queue.reminder.length)}</strong>
-        <span class="kpi-sub">یادآوری‌های سررسید و عقب‌افتاده</span>
+        <span class="kpi-sub">یادآوری‌های باز</span>
       </button>
       <button type="button" class="kpi-card bad" data-jump-queue="churn">
-        <span class="kpi-label">⚠️ در خطر ریزش</span>
+        <span class="kpi-label">⚠️ خطر ریزش</span>
         <strong class="kpi-value">${faNumber(queue.churn.length)}</strong>
-        <span class="kpi-sub">مرتب بر اساس بیشترین فروش</span>
+        <span class="kpi-sub">بیشترین فروش</span>
       </button>
       <button type="button" class="kpi-card info" data-jump-queue="unshipped">
-        <span class="kpi-label">📦 ارسال‌نشده بدون پیگیری</span>
+        <span class="kpi-label">📦 ارسال‌نشده</span>
         <strong class="kpi-value">${faNumber(queue.unshipped.length)}</strong>
-        <span class="kpi-sub">۷ روز+ بدون یادداشت و تماس</span>
+        <span class="kpi-sub">۷ روز+ بدون پیگیری</span>
       </button>
     </section>
   `;
 
+  const CUS_MORE_TABS = [
+    { key: 'sales', icon: '💰', label: 'آمار فروش' },
+    { key: 'report', icon: '📊', label: 'گزارش' },
+    { key: 'notes', icon: '📝', label: 'یادداشت‌ها' },
+    { key: 'calls', icon: '📞', label: 'آمار تماس‌ها' },
+  ];
+  const activeCusMore = CUS_MORE_TABS.find((t) => t.key === ui.subTab) || null;
+
   const subTabsBar = `
-    <div class="chip-bar" id="cus-subtabs">
+    <div class="chip-bar desk-subtabs" id="cus-subtabs">
       <button type="button" class="chip ${ui.subTab === 'list' ? 'active' : ''}" data-csub="list">👥 مشتریان</button>
       <button type="button" class="chip ${ui.subTab === 'birthdays' ? 'active' : ''}" data-csub="birthdays">🎂 تولدها</button>
       <button type="button" class="chip ${ui.subTab === 'club' ? 'active' : ''}" data-csub="club">🏅 باشگاه</button>
@@ -256,6 +264,14 @@ export function renderCustomersView(root, ctx) {
       <button type="button" class="chip ${ui.subTab === 'report' ? 'active' : ''}" data-csub="report">📊 گزارش</button>
       <button type="button" class="chip ${ui.subTab === 'notes' ? 'active' : ''}" data-csub="notes">📝 یادداشت‌ها</button>
       <button type="button" class="chip ${ui.subTab === 'calls' ? 'active' : ''}" data-csub="calls">📞 آمار تماس‌ها</button>
+    </div>
+    <div class="mob-subtabs-4" role="tablist">
+      <button type="button" class="mob-stab ${ui.subTab === 'list' ? 'active' : ''}" data-mob-csub="list">مشتریان</button>
+      <button type="button" class="mob-stab ${ui.subTab === 'birthdays' ? 'active' : ''}" data-mob-csub="birthdays">تولدها</button>
+      <button type="button" class="mob-stab ${ui.subTab === 'club' ? 'active' : ''}" data-mob-csub="club">باشگاه</button>
+      <button type="button" class="mob-stab ${activeCusMore ? 'active' : ''}" id="cus-mob-more-tabs">
+        ${activeCusMore ? esc(activeCusMore.label) : 'بیشتر'} ▾
+      </button>
     </div>
   `;
 
@@ -301,7 +317,7 @@ export function renderCustomersView(root, ctx) {
       <button type="button" class="ws-link-pill" data-cus-ws="orders">🛍️ سفارش‌ها</button>
     </div>
     ${canCrm ? shortcutBar : ''}
-    <section class="panel">
+    <section class="panel pad-sm">
       ${subTabsBar}
     </section>
     <div id="cus-tab-body" class="stack">${bodyHtml}</div>
@@ -322,12 +338,40 @@ export function renderCustomersView(root, ctx) {
   });
 
   // تغییر زیرتب
-  root.querySelectorAll('[data-csub]').forEach((btn) => {
+  root.querySelectorAll('[data-csub], [data-mob-csub]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      ui.subTab = btn.dataset.csub;
+      ui.subTab = btn.dataset.csub || btn.dataset.mobCsub;
       ui.birthdaysLimit = CUS_PAGE_SIZE;
       ui.notesLimit = CUS_PAGE_SIZE;
       renderCustomersView(root, ctx);
+    });
+  });
+
+  root.querySelector('#cus-mob-more-tabs')?.addEventListener('click', () => {
+    openDialog({
+      title: '👥 بخش‌های دیگر مشتری‌ها',
+      bottomSheet: true,
+      html: `
+        <div class="old-menu-grid">
+          ${CUS_MORE_TABS.map(
+            (t) => `<button type="button" class="old-menu-tile ${ui.subTab === t.key ? 'is-fav-tile' : ''}" data-cus-mpick="${esc(t.key)}">
+              <span class="old-menu-ic" aria-hidden="true">${t.icon}</span>
+              <span class="old-menu-lbl">${esc(t.label)}</span>
+            </button>`
+          ).join('')}
+        </div>
+      `,
+      onMount(body, close) {
+        body.querySelectorAll('[data-cus-mpick]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            ui.subTab = btn.dataset.cusMpick;
+            ui.birthdaysLimit = CUS_PAGE_SIZE;
+            ui.notesLimit = CUS_PAGE_SIZE;
+            close();
+            renderCustomersView(root, ctx);
+          });
+        });
+      },
     });
   });
 

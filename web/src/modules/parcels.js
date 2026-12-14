@@ -106,13 +106,18 @@ export function renderParcelsView(root, ctx) {
 
     <section class="panel">
       <div class="panel-header">
-        <h3>📮 ارسال و پست (رسید پستی، بارکد و پیگیری)</h3>
+        <h3>📮 ارسال و پست</h3>
         <div class="toolbar">
-          ${renderViewToggleHtml('parcels', viewMode)}
-          ${canBarcodeQueue ? '<button type="button" class="btn btn-sm" id="prc-barcode-queue-btn">📣 اطلاع‌رسانی بارکدها</button>' : ''}
-          ${canSmart ? '<button type="button" class="btn btn-sm btn-gold" id="prc-rematch-btn">🧠 تطبیق مجدد ارسال‌نشده‌ها</button>' : ''}
-          ${canPrint ? '<button type="button" class="btn btn-sm" id="prc-print-btn">🖨️ چاپ برچسب پستی</button>' : ''}
-          ${canImport ? '<button type="button" class="btn btn-primary btn-sm" id="prc-import-btn">📄 ورود رسید پست (PDF / متن / CSV)</button>' : ''}
+          ${canImport ? '<button type="button" class="btn btn-primary btn-sm" id="prc-import-btn">📄 ورود رسید پست</button>' : ''}
+          <div class="mob-kebab-wrap">
+            <button type="button" class="btn btn-sm mob-kebab-btn" id="prc-kebab-btn" aria-label="امکانات بیشتر ارسال و پست" aria-expanded="false">⋮</button>
+            <div class="mob-kebab-menu" id="prc-kebab-menu">
+              ${renderViewToggleHtml('parcels', viewMode)}
+              ${canBarcodeQueue ? '<button type="button" class="btn btn-sm" id="prc-barcode-queue-btn">📣 اطلاع‌رسانی بارکدها</button>' : ''}
+              ${canSmart ? '<button type="button" class="btn btn-sm btn-gold" id="prc-rematch-btn">🧠 تطبیق مجدد ارسال‌نشده‌ها</button>' : ''}
+              ${canPrint ? '<button type="button" class="btn btn-sm" id="prc-print-btn">🖨️ چاپ برچسب پستی</button>' : ''}
+            </div>
+          </div>
         </div>
       </div>
 
@@ -240,9 +245,21 @@ export function renderParcelsView(root, ctx) {
     );
   });
 
-  root.querySelector('#prc-barcode-queue-btn')?.addEventListener('click', () => ctx.actions.openBarcodeQueue?.());
+  const prcKebabBtn = root.querySelector('#prc-kebab-btn');
+  const prcKebabMenu = root.querySelector('#prc-kebab-menu');
+  prcKebabBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const isOpen = prcKebabMenu?.classList.toggle('is-open');
+    prcKebabBtn.setAttribute('aria-expanded', String(Boolean(isOpen)));
+  });
+
+  root.querySelector('#prc-barcode-queue-btn')?.addEventListener('click', () => {
+    prcKebabMenu?.classList.remove('is-open');
+    ctx.actions.openBarcodeQueue?.();
+  });
   root.querySelector('#prc-import-btn')?.addEventListener('click', () => openReceiptImportModal(ctx));
   root.querySelector('#prc-print-btn')?.addEventListener('click', () => {
+    prcKebabMenu?.classList.remove('is-open');
     const printable = state.orders.filter((o) => !o.archived && o.status !== 'cancelled');
     openPostalPrintModal(printable);
   });
