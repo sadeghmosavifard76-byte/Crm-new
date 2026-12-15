@@ -416,8 +416,6 @@ function updateHeaderAndBadges() {
     if (el) el.hidden = Boolean(hide);
   };
   setHidden('btn-quick-new-order', !hasPermission(role, 'orders.create'));
-  setHidden('mob-fab-order', !hasPermission(role, 'orders.create'));
-  setHidden('mob-fab-call', !hasPermission(role, 'crm.create'));
   setHidden('btn-team-chat', !hasPermission(role, 'chat.use'));
   setHidden('btn-support-chat', !hasPermission(role, 'chat.use'));
   setHidden('btn-link-orders', !(hasPermission(role, 'o.review') || hasPermission(role, 'orders.create')));
@@ -709,20 +707,6 @@ function bindGlobalEvents() {
   });
 
   document.getElementById('bnav-more-btn')?.addEventListener('click', () => openMobileMoreSheet());
-  document.getElementById('mob-fab-call')?.addEventListener('click', () => {
-    if (!hasPermission(store.getRoleState(), 'crm.create')) {
-      showToast('سطح دسترسی فعلی اجازه ثبت تماس را ندارد.', 'warn');
-      return;
-    }
-    ctx.actions.openCallForm();
-  });
-  document.getElementById('mob-fab-order')?.addEventListener('click', () => {
-    if (!hasPermission(store.getRoleState(), 'orders.create')) {
-      showToast('سطح دسترسی فعلی اجازه ثبت سفارش را ندارد.', 'warn');
-      return;
-    }
-    ctx.actions.openOrderForm();
-  });
 
   // دکمه بازگشت مرورگر/موبایل: ابتدا پنجره/شیت/منو/پنل باز را می‌بندد، سپس به صفحه قبلی برمی‌گردد
   window.addEventListener('popstate', (e) => {

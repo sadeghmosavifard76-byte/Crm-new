@@ -888,63 +888,8 @@
   [data-theme="dark"] .bnav-item.bnav-menu-plus {
     color: var(--gold);
   }
-  /* Two small floating pills on mobile: Call (emerald) + Order (burgundy/gold), matching reference */
-  .mob-mini-fabs {
-    position: fixed;
-    bottom: calc(72px + env(safe-area-inset-bottom, 0px));
-    inset-inline-end: 10px;
-    z-index: calc(var(--z-header) - 1);
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    pointer-events: none;
-    transition: opacity var(--dur-fast) ease, transform var(--dur-fast) ease;
-  }
-  body:has(#app-dialog[open]) .mob-mini-fabs,
-  body:has(input:focus, textarea:focus) .mob-mini-fabs {
-    opacity: 0;
-    transform: translateY(12px);
-    pointer-events: none;
-  }
-  .mob-fab-pill {
-    pointer-events: auto;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 5px;
-    min-height: 44px;
-    padding: 0 13px;
-    border-radius: 999px;
-    font-size: 0.78rem;
-    font-weight: 800;
-    letter-spacing: -0.01em;
-    box-shadow: 0 6px 18px rgba(42, 13, 20, 0.24);
-    transition: transform var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
-  }
-  .mob-fab-pill:active {
-    transform: scale(0.95);
-  }
-  .mob-fab-pill[hidden] {
-    display: none;
-  }
-  .mob-fab-call {
-    background: linear-gradient(135deg, var(--ok), #166040);
-    color: #fff;
-    border: 1.5px solid rgba(255, 255, 255, 0.26);
-  }
-  [data-theme="dark"] .mob-fab-call {
-    background: linear-gradient(135deg, #259565, #186b47);
-    color: #fff;
-    border-color: rgba(255, 255, 255, 0.18);
-  }
-  .mob-fab-order {
-    background: linear-gradient(135deg, var(--burgundy), #6d241b);
-    color: var(--warm-white);
-    border: 1.5px solid rgba(197, 161, 91, 0.78);
-  }
-  /* Hide duplicate floating + FAB and side-edge floating widget on phones so cards are never covered */
+  /* دکمه‌ی + قدیمی و نوار لینک پنهان می‌ماند؛ ویجت شناور روی گوشی نمایش داده می‌شود */
   .quick-dial-wrap,
-  .hc-dial,
   .ws-link-strip {
     display: none !important;
   }
@@ -994,12 +939,6 @@
 @media (prefers-reduced-motion: reduce) {
   .app-dialog.dialog-bottom-sheet {
     animation: none;
-  }
-}
-
-@media (min-width: 781px) {
-  .mob-mini-fabs {
-    display: none !important;
   }
 }
 

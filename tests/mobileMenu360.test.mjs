@@ -182,7 +182,7 @@ test(
       await loginAs(page, baseUrl, 'admin');
 
       // Seed one synthetic order + one synthetic expense so lists, cards, and accounting KPIs render real numbers
-      await page.click('#mob-fab-order');
+      await page.evaluate(() => document.getElementById('btn-quick-new-order')?.click());
       await page.waitForSelector('#order-form', { timeout: 6000 });
       await page.fill('#of-name', 'آزمایش موبایل');
       await page.fill('#of-phone', '09120009988');
@@ -191,7 +191,7 @@ test(
       await page.click('#order-form button[type="submit"]');
       await page.waitForFunction(() => !document.querySelector('#app-dialog')?.open, { timeout: 6000 });
 
-      await t.test('1) Mobile 360px shell: decluttered topbar, 5-button bottom nav (>=44px), 2 mini FABs, hidden side widget & ws-link-strip', async () => {
+      await t.test('1) Mobile 360px shell: decluttered topbar, 5-button bottom nav (>=44px), floating widget visible, no mini pills', async () => {
         const metrics = await page.evaluate(() => {
           const vis = (sel) => {
             const el = document.querySelector(sel);
@@ -201,8 +201,6 @@ test(
           };
           const bnavBtns = Array.from(document.querySelectorAll('#bottom-nav .bnav-item')).filter((b) => !b.hidden);
           const bnavHeights = bnavBtns.map((b) => Math.round(b.getBoundingClientRect().height));
-          const fabCallH = Math.round(document.querySelector('#mob-fab-call')?.getBoundingClientRect().height || 0);
-          const fabOrderH = Math.round(document.querySelector('#mob-fab-order')?.getBoundingClientRect().height || 0);
           return {
             topbarPhoneHidden: !vis('#btn-phone-lookup'),
             topbarLinkHidden: !vis('#btn-link-orders'),
@@ -211,13 +209,10 @@ test(
             topbarUserVisible: vis('#btn-user-menu'),
             topbarBellVisible: vis('#btn-alerts-bell'),
             quickDialHidden: !vis('#quick-dial-wrap'),
-            floatingWidgetHidden: !vis('.hc-dial'),
+            floatingWidgetVisible: vis('.hc-dial'),
+            miniPillsGone: !document.querySelector('#mob-fab-call') && !document.querySelector('#mob-fab-order'),
             bnavCount: bnavBtns.length,
             bnavMinHeight: Math.min(...bnavHeights),
-            fabCallVisible: vis('#mob-fab-call'),
-            fabOrderVisible: vis('#mob-fab-order'),
-            fabCallH,
-            fabOrderH,
           };
         });
         assert.equal(metrics.topbarPhoneHidden, true);
@@ -227,19 +222,10 @@ test(
         assert.equal(metrics.topbarUserVisible, true);
         assert.equal(metrics.topbarBellVisible, true);
         assert.equal(metrics.quickDialHidden, true);
-        assert.equal(metrics.floatingWidgetHidden, true);
+        assert.equal(metrics.floatingWidgetVisible, true);
+        assert.equal(metrics.miniPillsGone, true);
         assert.equal(metrics.bnavCount, 5);
         assert.ok(metrics.bnavMinHeight >= 44, `Bottom nav height ${metrics.bnavMinHeight} < 44px`);
-        assert.equal(metrics.fabCallVisible, true);
-        assert.equal(metrics.fabOrderVisible, true);
-        assert.ok(metrics.fabCallH >= 44, `Call FAB height ${metrics.fabCallH} < 44px`);
-        assert.ok(metrics.fabOrderH >= 44, `Order FAB height ${metrics.fabOrderH} < 44px`);
-
-        // Clicking Call mini FAB opens call modal
-        await page.click('#mob-fab-call');
-        await page.waitForSelector('#call-form-v2', { timeout: 6000 });
-        await page.click('#dialog-close-btn');
-        await page.waitForFunction(() => !document.querySelector('#app-dialog')?.open, { timeout: 5000 });
       });
 
       await t.test('2) Compact 3-column pin-able More bottom-sheet & browser Back closes dialog first', async () => {
@@ -575,8 +561,6 @@ test(
         vPage.on('pageerror', (err) => pageErrors.push(err.message));
 
         await loginAs(vPage, baseUrl, 'viewer');
-        assert.equal(await vPage.locator('#mob-fab-order').isVisible(), false, 'Viewer must NOT see Order mini FAB');
-        assert.equal(await vPage.locator('#mob-fab-call').isVisible(), false, 'Viewer must NOT see Call mini FAB');
 
         await openMoreSheet(vPage);
         for (const forbidden of ['accounting', 'customers', 'data', 'tools']) {
