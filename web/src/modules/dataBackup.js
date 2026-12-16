@@ -249,13 +249,14 @@ export async function renderDataBackupView(root, ctx) {
   const connStatusTone = isLocalMode || isAuthed ? 'ok' : 'warn';
   const connStatusLabel = isLocalMode ? 'محلی' : isAuthed ? 'متصل' : 'نیاز به ورود';
 
+  const androidBridge = typeof window !== 'undefined' && window.EmperorAndroid ? window.EmperorAndroid : null;
   const androidBio =
-    typeof window !== 'undefined' &&
-    window.EmperorAndroid &&
-    typeof window.EmperorAndroid.biometricAvailable === 'function' &&
-    window.EmperorAndroid.biometricAvailable()
-      ? window.EmperorAndroid
+    androidBridge &&
+    typeof androidBridge.biometricAvailable === 'function' &&
+    androidBridge.biometricAvailable()
+      ? androidBridge
       : null;
+  const hasAndroidServerSettings = typeof androidBridge?.openServerSettings === 'function';
   const bioEnabled = Boolean(androidBio?.biometricEnabled?.());
 
   const isOpen = (key) => openDataCards.has(key);
@@ -340,6 +341,13 @@ export async function renderDataBackupView(root, ctx) {
                    <button type="button" class="btn btn-sm btn-danger" id="db-logout-btn">🚪 خروج از حساب</button>
                  </div>`
               : ''
+        }
+        ${
+          hasAndroidServerSettings
+            ? `<div class="mt-2">
+                 <button type="button" class="btn btn-gold btn-sm" id="db-android-server-btn">📡 تنظیمات آدرس سرور اپلیکیشن اندروید</button>
+               </div>`
+            : ''
         }
       </section>
 
@@ -984,9 +992,12 @@ export async function renderDataBackupView(root, ctx) {
     </div>
   `;
 
-  // جابه‌جایی سریع به صفحه «تیم و تنظیمات»
+  // جابه‌جایی سریع به صفحه «تیم و تنظیمات» و تنظیمات سرور اپ اندروید
   root.querySelector('#db-nav-account')?.addEventListener('click', () => ctx.navigate('tools'));
   root.querySelector('#db-go-account-footer')?.addEventListener('click', () => ctx.navigate('tools'));
+  root.querySelector('#db-android-server-btn')?.addEventListener('click', () => {
+    androidBridge?.openServerSettings?.();
+  });
 
   // حفظ وضعیت باز/بسته کارت‌ها
   root.querySelectorAll('details[data-tool-card]').forEach((det) => {

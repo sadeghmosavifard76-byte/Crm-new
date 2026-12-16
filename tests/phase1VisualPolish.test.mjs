@@ -101,7 +101,7 @@ test('Phase 1 CSS & structural invariants: no absolute card actions, min-width:0
   const hcEdgeBadgeRule = extractCssRule(componentsCss, '.hc-dial.is-edge .hc-dbd');
   assert.match(hcDialRule, /z-index:\s*62/);
   assert.match(hcEdgeBadgeRule, /position:\s*static/);
-  assert.match(widgetJs, /const w = isOpen \? 32 : 14;/);
+  assert.match(widgetJs, /const w = cfg\.shape === 'edge' \? \(isOpen \? 32 : 14\) : cfg\.size;/);
   assert.ok(widgetJs.includes('syncBodyEdgeClasses'));
   assert.ok(layoutCss.includes('body.hc-edge-right .main-content'));
   assert.ok(layoutCss.includes('body.hc-edge-left .main-content'));
@@ -129,9 +129,21 @@ test('Phase 1 CSS & structural invariants: no absolute card actions, min-width:0
   assert.ok(appJs.includes('pbx_missed') && appJs.includes('telefonchy_in'));
 
   // Item 8: tiers.js intentionally untouched (VIP 0-49, Pro 50-100, Gold 101+)
-  assert.ok(tiersJs.includes("key: 'VIP'"));
-  assert.ok(tiersJs.includes("key: 'Pro'"));
-  assert.ok(tiersJs.includes("key: 'Gold'"));
+  assert.ok(tiersJs.includes("id: 'VIP'"));
+  assert.ok(tiersJs.includes("id: 'Pro'"));
+  assert.ok(tiersJs.includes("id: 'Gold'"));
+
+  // v8.0 Android Logo + Removed Duplicate TopBar + Customizable 3D Theme CSP Invariants
+  const emperorAppKt = fs.readFileSync('app/src/main/java/com/example/ui/EmperorApp.kt', 'utf8');
+  const emperorWebViewKt = fs.readFileSync('app/src/main/java/com/example/ui/EmperorWebView.kt', 'utf8');
+  const launcherFgXml = fs.readFileSync('app/src/main/res/drawable/ic_launcher_foreground.xml', 'utf8');
+  const appearanceModalJs = fs.readFileSync('web/src/ui/appearanceModal.js', 'utf8');
+  assert.equal(emperorAppKt.includes('EmperorTopBar'), false, 'Duplicate EmperorTopBar must be removed from EmperorApp.kt');
+  assert.ok(emperorWebViewKt.includes('setTopEdgeColor'), 'EmperorWebView must expose setTopEdgeColor');
+  assert.ok(emperorWebViewKt.includes('openServerSettings'), 'EmperorWebView must expose openServerSettings');
+  assert.ok(launcherFgXml.includes('@drawable/emperor_panel_logo'), 'Launcher foreground must use emperor_panel_logo');
+  assert.ok(fs.existsSync('app/src/main/res/drawable/emperor_panel_logo.png'), 'emperor_panel_logo.png drawable missing');
+  assert.equal(/style\s*=\s*["']/.test(appearanceModalJs), false, 'appearanceModal.js must not emit CSP-violating inline style="..." attributes');
 });
 
 const executablePath = findChromiumExecutable();
@@ -199,7 +211,7 @@ test(
       await page.fill('#of-product', 'پوتین چرم گاوی طبیعی مدل ۱۴۰۵');
       await page.fill('#of-amount', '4500000');
       await page.fill('#of-deposit', '1500000');
-      await page.selectOption('#of-pay', 'snapp');
+      await page.selectOption('#of-payment', 'snappay');
       await page.click('#order-form button[type="submit"]');
       await page.waitForFunction(() => !document.querySelector('#app-dialog')?.open, { timeout: 6000 });
 
@@ -260,9 +272,7 @@ test(
           assert.ok(ordCardCheck.scrollW <= ordCardCheck.innerW + 1, `Horizontal overflow on Orders (${theme}/${width})`);
 
           // 3) CRM Contacts tab: short placeholder, export buttons inside kebab (not visible directly), 1-row scroll chips
-          await page.click('#bnav-more-btn');
-          await page.waitForSelector('#app-dialog[open] [data-more-go="crm"]', { timeout: 5000 });
-          await page.click('#app-dialog [data-more-go="crm"]');
+          await page.click('#bottom-nav .bnav-item[data-route="crm"]');
           await page.waitForSelector('[data-mob-ksub="cards"]', { timeout: 6000 });
           await page.click('[data-mob-ksub="cards"]');
           await page.waitForSelector('#crm-cards-search', { timeout: 6000 });
@@ -289,7 +299,10 @@ test(
 
           // 4) Customers Club tab: 3 tier KPIs in 1 row, cards instead of wide table, zero overflow
           await page.click('#bnav-more-btn');
-          await page.waitForSelector('#app-dialog[open] [data-more-go="customers"]', { timeout: 5000 });
+          await page.waitForSelector('#app-dialog[open] .old-menu-sheet', { timeout: 5000 });
+          await page.evaluate(() => {
+            document.querySelectorAll('#app-dialog details.more-group-acc').forEach((d) => { d.open = true; });
+          });
           await page.click('#app-dialog [data-more-go="customers"]');
           await page.waitForSelector('[data-mob-csub="club"]', { timeout: 6000 });
           await page.click('[data-mob-csub="club"]');
@@ -320,6 +333,46 @@ test(
       await page.click('#bottom-nav .bnav-item[data-route="today"]');
       await page.waitForSelector('#local-mode-banner', { state: 'attached', timeout: 5000 });
       assert.equal(await page.evaluate(() => document.getElementById('local-mode-banner')?.hidden), true);
+
+      // 6) v8.0 Customizable Theme Preset + Custom Color + 3D Motion Persistence Check
+      await page.click('#bnav-more-btn');
+      await page.waitForSelector('#app-dialog[open] .old-menu-sheet', { timeout: 6000 });
+      await page.evaluate(() => {
+        document.querySelectorAll('#app-dialog details.more-group-acc').forEach((d) => { d.open = true; });
+      });
+      await page.click('#more-appearance');
+      await page.waitForSelector('#app-dialog[open] [data-appearance-panel="1"]', { timeout: 6000 });
+      await page.click('[data-theme-preset="navy"]');
+      const navyCheck = await page.evaluate(() => ({
+        preset: document.documentElement.dataset.themePreset,
+        burgundyVar: getComputedStyle(document.documentElement).getPropertyValue('--burgundy').trim().toLowerCase(),
+        metaColor: document.querySelector('meta[name="theme-color"]')?.getAttribute('content')?.toLowerCase(),
+      }));
+      assert.equal(navyCheck.preset, 'navy');
+      assert.equal(navyCheck.burgundyVar, '#0f2342');
+      assert.equal(navyCheck.metaColor, '#0f2342');
+
+      await page.click('#appearance-motion-3d');
+      assert.equal(await page.evaluate(() => document.documentElement.dataset.motion3d), 'off');
+      await page.click('#appearance-modal-done');
+
+      // Reload & ensure preset + motion3d persist cleanly without overflow (even on login gate before re-auth)
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.waitForFunction(
+        () => Boolean(document.querySelector('#view-root > *') || document.querySelector('#gate-email')),
+        { timeout: 15000 }
+      );
+      const afterReload = await page.evaluate(() => ({
+        preset: document.documentElement.dataset.themePreset,
+        motion3d: document.documentElement.dataset.motion3d,
+        burgundyVar: getComputedStyle(document.documentElement).getPropertyValue('--burgundy').trim().toLowerCase(),
+        scrollW: document.documentElement.scrollWidth,
+        innerW: window.innerWidth,
+      }));
+      assert.equal(afterReload.preset, 'navy');
+      assert.equal(afterReload.motion3d, 'off');
+      assert.equal(afterReload.burgundyVar, '#0f2342');
+      assert.ok(afterReload.scrollW <= afterReload.innerW + 1);
 
       assert.deepEqual(pageErrors, [], `Unexpected page errors: ${pageErrors.join(' | ')}`);
       await context.close();
