@@ -43,9 +43,9 @@
 .brand-badge {
   width: 44px;
   height: 44px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 30% 25%, #2d1419, #15070a);
-  border: 1.5px solid rgba(197, 161, 91, 0.78);
+  border-radius: 13px;
+  background: radial-gradient(circle at 30% 25%, #241014, #0d0507);
+  border: 1px solid rgba(197, 161, 91, 0.58);
   color: var(--gold);
   display: grid;
   place-items: center;
@@ -58,8 +58,8 @@
 .brand-logo-img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
-  border-radius: 50%;
+  object-fit: contain;
+  border-radius: 10px;
   display: block;
 }
 
@@ -957,16 +957,89 @@
   }
 }
 
-@media (max-width: 420px) {
+@media (max-width: 600px) {
   .topbar {
-    padding: calc(7px + env(safe-area-inset-top, 0px)) 8px 7px;
-    gap: 5px;
+    min-height: calc(46px + env(safe-area-inset-top, 0px));
+    padding: calc(1px + env(safe-area-inset-top, 0px)) 8px 2px;
+    gap: 6px;
   }
   .topbar-start {
     gap: 6px;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+  .brand-badge {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    padding: 1px;
+  }
+  .brand-logo-img {
+    border-radius: 8px;
+  }
+  .brand-copy {
+    min-width: 0;
+  }
+  .brand-copy h1 {
+    font-size: 0.92rem;
+    line-height: 1.2;
+    margin: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .brand-sub,
+  #brand-date {
+    display: none;
   }
   .topbar-end {
+    gap: 4px;
+    flex: none;
+    flex-wrap: nowrap;
+    min-width: 0;
+  }
+  .topbar .icon-btn,
+  .topbar .conn-pill,
+  .topbar .user-menu-btn {
+    min-height: 44px;
+    height: 44px;
+  }
+  .topbar .icon-btn {
+    width: 44px;
+    min-width: 44px;
+    border-radius: 11px;
+  }
+  .topbar .conn-pill {
+    padding: 4px 8px;
+    gap: 4px;
+    font-size: 0.72rem;
+  }
+  .topbar .user-menu-btn {
+    min-width: 44px;
+    padding: 2px 6px;
+  }
+  .main-content {
+    padding: 6px 8px calc(92px + env(safe-area-inset-bottom, 0px));
+  }
+  .view-container {
+    gap: 8px;
+  }
+  .urgent-banner {
+    margin-bottom: 6px;
+    padding: 8px 10px;
+  }
+}
+
+@media (max-width: 420px) {
+  .topbar {
+    padding: calc(1px + env(safe-area-inset-top, 0px)) 6px 2px;
+    gap: 4px;
+  }
+  .topbar-start {
     gap: 5px;
+  }
+  .topbar-end {
+    gap: 4px;
   }
   .topbar .icon-btn {
     width: 44px;
@@ -977,12 +1050,13 @@
   }
   .topbar .conn-pill {
     min-height: 44px;
-    padding: 4px 9px;
-    gap: 5px;
-    font-size: 0.73rem;
+    height: 44px;
+    padding: 4px 7px;
+    gap: 4px;
+    font-size: 0.72rem;
   }
   .brand-copy h1 {
-    font-size: 0.9rem;
+    font-size: 0.88rem;
     white-space: nowrap;
   }
   .dialog-header {

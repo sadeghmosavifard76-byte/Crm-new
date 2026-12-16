@@ -938,6 +938,18 @@ button.kpi-card:hover {
   border-bottom: 1px solid #ddd;
   padding-bottom: 6px;
 }
+.postal-brand-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.postal-brand-logo {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  object-fit: contain;
+  flex: none;
+}
 .postal-label-foot {
   border-bottom: none;
   border-top: 1px solid #ddd;
@@ -1977,11 +1989,11 @@ button.kpi-card:hover {
 .brand-splash-logo {
   width: 124px;
   height: 124px;
-  border-radius: 50%;
+  border-radius: 30px;
   overflow: hidden;
   padding: 4px;
-  background: radial-gradient(circle at 30% 25%, #2e151a, #14060a);
-  border: 2px solid rgba(235, 207, 136, 0.72);
+  background: radial-gradient(circle at 30% 25%, #241014, #0d0507);
+  border: 1.5px solid rgba(235, 207, 136, 0.62);
   box-shadow: 0 18px 46px rgba(0, 0, 0, 0.55), 0 0 0 6px rgba(197, 161, 91, 0.14);
   animation: splashLogoIn 0.55s var(--ease-lux);
 }
@@ -1989,8 +2001,8 @@ button.kpi-card:hover {
 .brand-splash-logo img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
-  border-radius: 50%;
+  object-fit: contain;
+  border-radius: 26px;
   display: block;
 }
 
@@ -2054,11 +2066,20 @@ button.kpi-card:hover {
 .auth-brand-logo {
   width: 50px;
   height: 50px;
-  border-radius: 50%;
-  object-fit: cover;
-  border: 1.5px solid var(--gold);
+  border-radius: 14px;
+  object-fit: contain;
+  background: #14080b;
+  padding: 2px;
+  border: 1px solid rgba(197, 161, 91, 0.62);
   box-shadow: 0 4px 12px rgba(80, 7, 25, 0.20);
   flex: none;
+}
+
+.login-gate-card .login-gate-logo {
+  width: 84px;
+  height: 84px;
+  border-radius: 22px;
+  padding: 3px;
 }
 
 .auth-brand-title {
@@ -2085,9 +2106,11 @@ button.kpi-card:hover {
 .more-sheet-logo {
   width: 38px;
   height: 38px;
-  border-radius: 50%;
-  object-fit: cover;
-  border: 1.5px solid var(--gold);
+  border-radius: 11px;
+  object-fit: contain;
+  background: #14080b;
+  padding: 2px;
+  border: 1px solid rgba(197, 161, 91, 0.62);
   flex: none;
 }
 
@@ -3102,13 +3125,23 @@ button.kpi-card:hover {
 .fs-chat-icon {
   width: 38px;
   height: 38px;
-  border-radius: 12px;
-  background: rgba(255, 252, 248, 0.14);
-  border: 1px solid rgba(226, 194, 128, 0.35);
+  border-radius: 11px;
+  background: #14080b;
+  border: 1px solid rgba(226, 194, 128, 0.45);
   display: grid;
   place-items: center;
   font-size: 1.15rem;
+  padding: 2px;
+  overflow: hidden;
   flex: none;
+}
+
+.fs-chat-logo {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 8px;
+  display: block;
 }
 
 .fs-chat-titles {

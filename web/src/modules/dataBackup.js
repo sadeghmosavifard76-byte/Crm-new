@@ -322,7 +322,7 @@ export async function renderDataBackupView(root, ctx) {
           !isLocalMode && !isAuthed
             ? `<form id="db-login-form" class="stack auth-login-card mt-2">
                  <div class="auth-brand-head">
-                   <img src="./assets/emperor-logo.webp" alt="لوگوی امپراطور چرم" class="auth-brand-logo" width="44" height="44" />
+                   <img src="./assets/emperor-logo.webp" srcset="./assets/emperor-logo-192.webp 192w, ./assets/emperor-logo-512.webp 512w" sizes="44px" alt="لوگوی امپراطور چرم" class="auth-brand-logo" width="44" height="44" decoding="async" />
                    <div>
                      <strong class="auth-brand-title">ورود به حساب سرور امپراطور چرم</strong>
                      <div class="small muted">ورود امن برای همگام‌سازی خودکار بین دستگاه‌ها</div>
