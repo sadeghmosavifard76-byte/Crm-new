@@ -5,6 +5,7 @@ import { esc, hasPermission, can, sessionStore } from './core/security.js';
 import { faNumber, todayLongPersian, daysUntilJalaliBirthday, toJalaliISO } from './core/jalali.js';
 import { getActiveAdapter } from './services/backendAdapter.js';
 import { showToast, closeDialog, pushOverlayHistory } from './ui/feedback.js';
+import { applyThemeAppearance, readSavedThemePrefs } from './core/themeEngine.js';
 
 const moduleCache = new Map();
 const pendingLoads = new Map();
@@ -71,6 +72,7 @@ const loadOrdersEngineMod = () => loadModule('core:ordersEngine', () => import('
 const loadLoginGateMod = () => loadModule('ui:loginGate', () => import('./ui/loginGate.js'));
 const loadMobileMoreMod = () => loadModule('ui:mobileMoreSheet', () => import('./ui/mobileMoreSheet.js'));
 const loadFootPricingMod = () => loadModule('mod:footPricing', () => import('./modules/footPricingTool.js'));
+const loadAppearanceModalMod = () => loadModule('ui:appearanceModal', () => import('./ui/appearanceModal.js'));
 
 let currentRoute = 'today';
 let urgentBannerDismissed = true;
@@ -194,6 +196,8 @@ const ctx = {
     },
     openWidgetSettings: (tab) =>
       runLazyAction(loadFloatingWidgetMod, (m) => m.openMyWidgetSettings(tab || 'icons')),
+    openAppearanceModal: () =>
+      runLazyAction(loadAppearanceModalMod, (m) => m.openAppearanceModal(ctx)),
     openFootPricing: (tab) =>
       runLazyAction(loadFootPricingMod, (m) => m.openFootPricingModal(ctx, tab || 'foot')),
     openSupabaseSync: () =>
@@ -205,8 +209,17 @@ const ctx = {
 };
 
 function applyTheme() {
-  const theme = store.getState().settings.theme || 'light';
-  document.documentElement.dataset.theme = theme;
+  const s = store.getState().settings || {};
+  const saved = readSavedThemePrefs();
+  const preset = saved.hasSavedPreset ? saved.preset : (s.themePreset || 'burgundy');
+  const customColor = saved.hasSavedCustom ? saved.customColor : (s.themeCustomColor || '#500719');
+  const motion3d = saved.hasSavedMotion ? saved.motion3d : (typeof s.motion3d === 'boolean' ? s.motion3d : true);
+  applyThemeAppearance({
+    themeMode: s.theme || 'light',
+    preset,
+    customColor,
+    motion3d,
+  });
 }
 
 function applyShellPreferences() {
@@ -277,13 +290,16 @@ function computeUrgentCountsFast(state) {
   if (crmMod?.buildAllCustomerProfiles && crmMod?.buildDailyCallQueue) {
     const profiles = crmMod.buildAllCustomerProfiles(state);
     const queueBuckets = crmMod.buildDailyCallQueue(profiles);
-    let queueCount = 0;
-    for (const list of Object.values(queueBuckets)) queueCount += list.length;
+    const queueCount =
+      (queueBuckets.birthday?.length || 0) +
+      (queueBuckets.reminder?.length || 0) +
+      (queueBuckets.pbx_missed?.length || 0) +
+      (queueBuckets.telefonchy_in?.length || 0);
     let bdays = 0;
     for (let i = 0; i < profiles.length; i += 1) {
       if (profiles[i].daysToBirthday !== null && profiles[i].daysToBirthday <= 3) bdays += 1;
     }
-    result = { activeCount, unshipped, queueCount, missed: missed + queueBuckets.pbx_missed.length, bdays };
+    result = { activeCount, unshipped, queueCount, missed: missed + (queueBuckets.pbx_missed?.length || 0), bdays };
   } else {
     let bdays = 0;
     if (!mc || mc.customersLoaded) {
@@ -462,9 +478,13 @@ async function refreshConnectionBadge() {
   const btn = document.getElementById('conn-status-btn');
   const dot = document.getElementById('conn-dot');
   const label = document.getElementById('conn-label');
-  if (!dot || !label) return;
+  const localBanner = document.getElementById('local-mode-banner');
   const state = store.getState();
   const isLocal = state.settings.backendMode !== 'rest';
+  if (localBanner) {
+    localBanner.hidden = !isLocal;
+  }
+  if (!dot || !label) return;
   const adapter = getActiveAdapter();
   const status = await adapter.healthCheck();
   const isAuthed = sessionStore.isAuthenticated();
@@ -687,6 +707,10 @@ function openMobileMoreSheet() {
     { key: 'data', grp: 'settings', route: 'data', ok: hasRoute('data'), icon: '💾', title: 'پشتیبان و سرور', attr: 'data-more-go="data"' },
     { key: 'tools', grp: 'settings', route: 'tools', ok: hasRoute('tools'), icon: '⚙️', title: 'تیم و تنظیمات', attr: 'data-more-go="tools"' },
     { key: 'widget-cfg', grp: 'settings', ok: true, icon: '✨', title: 'ویجت من', id: 'more-widget-cfg', sel: '#more-widget-cfg' },
+    { key: 'appearance', grp: 'settings', ok: true, icon: '🎨', title: 'رنگ و تم برنامه', id: 'more-appearance', sel: '#more-appearance' },
+    ...(typeof window !== 'undefined' && typeof window.EmperorAndroid?.openServerSettings === 'function'
+      ? [{ key: 'android-server', grp: 'settings', ok: true, icon: '📡', title: 'تنظیمات سرور اپ', id: 'more-android-server', sel: '#more-android-server' }]
+      : []),
     { key: 'sound', grp: 'settings', ok: true, icon: window.localStorage?.getItem('emperor_ui_sound_v1') === '0' ? '🔇' : '🔊', title: 'صدای دکمه‌ها', id: 'more-sound-toggle', sel: '#more-sound-toggle' },
     { key: 'theme', grp: 'settings', ok: true, icon: isDark ? '☀️' : '🌙', title: isDark ? 'حالت روشن' : 'حالت تاریک', id: 'more-theme-toggle', sel: '#more-theme-toggle' },
   ];
@@ -814,6 +838,8 @@ function bindGlobalEvents() {
   document.getElementById('conn-status-btn')?.addEventListener('click', () => {
     if (hasPermission(store.getRoleState(), 'data.view')) {
       ctx.actions.openDataBackupSection('status');
+    } else if (typeof window !== 'undefined' && typeof window.EmperorAndroid?.openServerSettings === 'function') {
+      window.EmperorAndroid.openServerSettings();
     } else {
       const label = document.getElementById('conn-label')?.textContent || 'متصل';
       showToast(`وضعیت اتصال برنامه: ${label}`, 'ok');
@@ -961,12 +987,16 @@ function scheduleIdle(fn, timeoutMs = 4000) {
 }
 
 async function bootstrap() {
+  // اعمال سریع تم و رنگ ذخیره‌شده قبل از هیدراتاسیون کامل (برای هماهنگی صفحه ورود و نوار وضعیت اندروید)
+  applyTheme();
+
   // نمایش فوری و صریح هرگونه خطا در ذخیره‌سازی IndexedDB / مرورگر (هرگز بی‌صدا رد نشود)
   store.onPersistError?.((msg) => showToast(msg, 'bad'));
 
   // بارگذاری موازی ماژول صفحه «امروز» و داده‌های محلی IndexedDB (بدون مسدود کردن با شبکه یا CRM)
   const todayPreload = ROUTES.today.load();
   await store.hydrateFromIndexedDb?.();
+  applyTheme();
 
   let reloginInProgress = false;
   sessionStore.onExpired((reason) => {
