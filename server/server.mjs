@@ -19,6 +19,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { createAccountsStore } from './accounts.mjs';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import {
@@ -232,7 +233,6 @@ const ROLE_CREDENTIALS = Object.freeze({
 });
 
 // Precomputed dummy credential for constant-time login rejection when email is unknown
-const DUMMY_LOGIN_CREDENTIAL = buildRoleCredential(`Dummy#${crypto.randomBytes(20).toString('hex')}1A`);
 
 const ADMIN_AUTH_READY = Boolean(ROLE_CREDENTIALS.admin);
 const ADMIN_PASSWORD_WEAK = Boolean(ADMIN_PASSWORD_RAW) && !ADMIN_AUTH_READY;
@@ -243,6 +243,15 @@ if (STRICT_PASSWORD_EXIT && !ADMIN_AUTH_READY) {
   );
   process.exit(1);
 }
+
+// مرحله‌ی A: حساب‌های کاربری مستقل (علاوه بر چهار حساب محیطی). فایل‌ها در DATA_DIR/accounts
+const INVITE_TTL_SECONDS = Math.max(300, Number(process.env.INVITE_TTL_SECONDS || 86400));
+const accounts = createAccountsStore({
+  dataDir: DATA_DIR,
+  reservedEmails: [ADMIN_EMAIL, ACCOUNTANT_EMAIL, STAFF_EMAIL, VIEWER_EMAIL],
+  sessionTtlMs: TOKEN_TTL_SECONDS * 1000,
+  inviteTtlMs: INVITE_TTL_SECONDS * 1000,
+});
 
 const ROUTE_ROLES = Object.freeze({
   'GET:/api/v1/sync/snapshot': ['admin', 'accountant', 'staff', 'viewer'],
@@ -255,286 +264,7 @@ const ROUTE_ROLES = Object.freeze({
   'POST:/api/v1/backups/decrypt': ['admin'],
   'GET:/api/v1/supabase/status': ['admin', 'accountant'],
   'POST:/api/v1/supabase/customers/extract': ['admin', 'accountant'],
-  'GET:/api/v1/telefonchy/call': ['admin', 'accountant', 'staff'],
-  'GET:/api/v1/telefonchy/audio': ['admin', 'accountant', 'staff'],
-  'GET:/api/v1/telefonchy/config': ['admin', 'accountant', 'staff'],
-  'PUT:/api/v1/telefonchy/config': ['admin'],
-  'GET:/api/v1/delegations/record': ['admin', 'accountant', 'staff'],
-  'POST:/api/v1/delegations/submit-result': ['admin', 'accountant', 'staff'],
-  'POST:/api/v1/delegations/approve': ['admin', 'accountant'],
-  'POST:/api/v1/delegations/revoke': ['admin', 'accountant'],
 });
-
-const DELEGATION_ALLOWED_ACTIONS_SRV = new Set([
-  'view_contact',
-  'record_followup',
-  'record_payment_receipt',
-  'view_order_summary',
-  'confirm_supplier_dispatch',
-]);
-
-const DELEGATION_HIGH_PRIV_BLACKLIST_SRV = new Set([
-  '*',
-  'priv.view',
-  'acc.bank',
-  'acc.ledger',
-  'acc.audit',
-  'acc.close',
-  'acc.unlock',
-  'acc.set',
-  'acc.edit',
-  'acc.del',
-  'acc.settle',
-  'acc.supplier',
-  'acc.cheque',
-  'acc.backup',
-  'accounting.edit',
-  'accounting.view',
-  'admin.roles',
-  'view_buy_price',
-  'view_profit',
-  'view_bank_balance',
-  'direct_ledger_write',
-]);
-
-function normalizeDelegationToken(v) {
-  return String(v ?? '')
-    .trim()
-    .toLowerCase()
-    .replace(/[\u064A\u0649]/g, 'ی')
-    .replace(/\u0643/g, 'ک')
-    .replace(/\u200c/g, ' ')
-    .replace(/\s+/g, ' ');
-}
-
-function userMatchesDelegation(user, d) {
-  if (!user || !d) return false;
-  const userTokens = new Set(
-    [user.id, user.email, user.name, user.role].map(normalizeDelegationToken).filter(Boolean)
-  );
-  const assignTokens = [d.assigneeId, d.assigneeName, d.assigneeEmail]
-    .map(normalizeDelegationToken)
-    .filter(Boolean);
-  return assignTokens.some((tok) => userTokens.has(tok));
-}
-
-function isDelegationActiveForUser(d, user, requiredAction = '', ref = null, now = Date.now()) {
-  if (!d || typeof d !== 'object' || d.deletedAt) return false;
-  if (d.status !== 'active') return false;
-  const exp = Number(d.expiresAt || 0);
-  if (exp > 0 && exp <= now) return false;
-  if (!userMatchesDelegation(user, d)) return false;
-  const scope = d.scope;
-  if (!scope || !scope.refType || !scope.refId || !Array.isArray(scope.actions)) return false;
-  const actions = scope.actions.filter((a) => !DELEGATION_HIGH_PRIV_BLACKLIST_SRV.has(a) && DELEGATION_ALLOWED_ACTIONS_SRV.has(a));
-  if (!actions.length) return false;
-  if (requiredAction) {
-    if (DELEGATION_HIGH_PRIV_BLACKLIST_SRV.has(requiredAction) || !actions.includes(requiredAction)) return false;
-  }
-  if (ref && (String(scope.refType) !== String(ref.refType || '') || String(scope.refId) !== String(ref.refId || ''))) {
-    return false;
-  }
-  return true;
-}
-
-function sanitizeDelegatedRecordServer(record, refType = '') {
-  if (!record || typeof record !== 'object') return null;
-  const type = String(refType || '').trim();
-  if (type === 'installment' || type === 'order_installment') {
-    const amount = Math.max(0, Math.round(Number(record.amount || 0)));
-    const paidAmount = Math.max(0, Math.round(Number(record.paidAmount || 0)));
-    return {
-      id: String(record.id || record.installmentId || ''),
-      refType: type,
-      refId: String(record.refId || record.id || ''),
-      orderId: String(record.orderId || ''),
-      orderCode: String(record.orderCode || record.code || ''),
-      installmentId: String(record.installmentId || record.id || ''),
-      title: String(record.title || ''),
-      customerName: String(record.customerName || ''),
-      customerPhone: String(record.customerPhone || record.phone || ''),
-      dueDate: String(record.dueDate || record.dueAt || ''),
-      amount,
-      paidAmount,
-      remaining: Math.max(0, amount - paidAmount),
-      status: String(record.status || 'pending'),
-      note: String(record.note || ''),
-    };
-  }
-  if (type === 'reminder') {
-    return {
-      id: String(record.id || ''),
-      type: String(record.type || 'follow_up'),
-      title: String(record.title || ''),
-      dueAt: String(record.dueAt || ''),
-      orderId: String(record.orderId || ''),
-      orderCode: String(record.orderCode || ''),
-      customerName: String(record.customerName || ''),
-      customerPhone: String(record.customerPhone || ''),
-      amount: Math.max(0, Math.round(Number(record.amount || 0))),
-      remaining: Math.max(0, Math.round(Number(record.remaining || 0))),
-      status: String(record.status || 'open'),
-      note: String(record.note || ''),
-      followUps: Array.isArray(record.followUps) ? record.followUps.slice(0, 10) : [],
-    };
-  }
-  if (type === 'order') {
-    const amount = Math.max(0, Math.round(Number(record.amount ?? record.amountToman ?? 0)));
-    const deposit = Math.max(0, Math.round(Number(record.deposit ?? 0)));
-    return {
-      id: String(record.id || ''),
-      code: record.oc || record.code || '',
-      date: String(record.date || ''),
-      customerName: String(record.customerName || ''),
-      phone: String(record.displayPhone || record.phone || ''),
-      city: String(record.city || ''),
-      product: String(record.product || ''),
-      color: String(record.color || ''),
-      size: String(record.size || ''),
-      amount,
-      deposit,
-      remaining: Math.max(0, amount - deposit),
-      status: String(record.status || ''),
-      carrierId: String(record.carrierId || record.parcel?.carrierId || 'post'),
-      barcode: String(record.parcel?.barcode || record.barcode || ''),
-      notes: String(record.notes || ''),
-    };
-  }
-  if (type === 'supplier_dispatch') {
-    return {
-      id: String(record.id || ''),
-      supplierId: String(record.supplierId || ''),
-      supplierName: String(record.supplierName || ''),
-      sentAt: String(record.sentAt || ''),
-      deliveryMode: String(record.deliveryMode || ''),
-      status: String(record.status || ''),
-      itemCount: Array.isArray(record.lineIds) ? record.lineIds.length : Number(record.itemCount || 0),
-      note: String(record.note || ''),
-    };
-  }
-  return { id: String(record.id || ''), note: String(record.note || '') };
-}
-
-function findScopedRecordForServer(db, d) {
-  const refType = String(d?.scope?.refType || '');
-  const refId = String(d?.scope?.refId || '');
-  const acc = db?.privatePart?.accData || {};
-  const orders = Array.isArray(db?.publicPart?.orders) ? db.publicPart.orders : [];
-  if (refType === 'installment' || refType === 'order_installment') {
-    const parts = refId.includes(':') ? refId.split(':') : [d.orderId || '', refId];
-    const orderId = String(d.orderId || parts[0] || '');
-    const instId = String(d.installmentId || parts[1] || refId);
-    const fin = acc.orderFin?.[orderId];
-    const orderObj = orders.find((o) => String(o?.id) === orderId) || null;
-    const finInstList = Array.isArray(fin?.installments)
-      ? fin.installments
-      : Array.isArray(fin?.paymentPlan?.installments)
-        ? fin.paymentPlan.installments
-        : [];
-    const inst = finInstList.find((x) => x.id === instId) || null;
-    if (inst) {
-      return sanitizeDelegatedRecordServer(
-        {
-          ...inst,
-          refType,
-          refId,
-          orderId,
-          orderCode: orderObj?.oc || orderObj?.code || '',
-          installmentId: inst.id,
-          customerName: orderObj?.customerName || d.title || '',
-          customerPhone: orderObj?.displayPhone || orderObj?.phone || '',
-          title: d.title || '',
-        },
-        refType
-      );
-    }
-    if (orderObj) {
-      return sanitizeDelegatedRecordServer(
-        {
-          id: instId,
-          refType,
-          refId,
-          orderId,
-          orderCode: orderObj.oc || orderObj.code || '',
-          installmentId: instId,
-          customerName: orderObj.customerName || '',
-          customerPhone: orderObj.displayPhone || orderObj.phone || '',
-          title: d.title || '',
-          amount: Number(orderObj.amount ?? 0),
-          paidAmount: Number(orderObj.deposit ?? 0),
-          dueDate: d.dueDate || orderObj.date || '',
-        },
-        refType
-      );
-    }
-    return null;
-  }
-  if (refType === 'reminder') {
-    const rem = (acc.reminders || []).find((r) => r && !r.deletedAt && (r.id === refId || r.sourceAutoId === refId));
-    return rem ? sanitizeDelegatedRecordServer(rem, 'reminder') : null;
-  }
-  if (refType === 'order') {
-    const ord = orders.find((o) => o && (String(o.id) === refId || String(o.oc || o.code) === refId));
-    return ord ? sanitizeDelegatedRecordServer(ord, 'order') : null;
-  }
-  if (refType === 'supplier_dispatch') {
-    const disp = (acc.supplierDispatches || []).find((s) => s && !s.deletedAt && s.id === refId);
-    return disp ? sanitizeDelegatedRecordServer(disp, 'supplier_dispatch') : null;
-  }
-  return null;
-}
-
-function buildScopedPrivatePartForUser(db, user, now = Date.now()) {
-  if (!user || user.role !== 'staff') return {};
-  const acc = db?.privatePart?.accData;
-  if (!acc || !Array.isArray(acc.delegations)) return {};
-  const activeDels = acc.delegations.filter((d) => isDelegationActiveForUser(d, user, '', null, now));
-  if (!activeDels.length) return {};
-
-  const scopedOrderFin = {};
-  const scopedReminders = [];
-  const seenRemIds = new Set();
-
-  for (const d of activeDels) {
-    const rType = String(d.scope?.refType || '');
-    const rId = String(d.scope?.refId || '');
-    if (rType === 'installment' || rType === 'order_installment') {
-      const parts = rId.includes(':') ? rId.split(':') : [d.orderId || '', rId];
-      const orderId = String(d.orderId || parts[0] || '');
-      const instId = String(d.installmentId || parts[1] || rId);
-      const fin = acc.orderFin?.[orderId];
-      const finInstList = Array.isArray(fin?.installments)
-        ? fin.installments
-        : Array.isArray(fin?.paymentPlan?.installments)
-          ? fin.paymentPlan.installments
-          : null;
-      if (fin && Array.isArray(finInstList)) {
-        const inst = finInstList.find((x) => x.id === instId);
-        if (inst) {
-          const prevEntry = scopedOrderFin[orderId] || { orderId, installments: [] };
-          if (!prevEntry.installments.some((x) => x.id === inst.id)) {
-            prevEntry.installments.push(sanitizeDelegatedRecordServer({ ...inst, orderId, installmentId: inst.id }, rType));
-          }
-          scopedOrderFin[orderId] = prevEntry;
-        }
-      }
-    } else if (rType === 'reminder') {
-      const rem = (acc.reminders || []).find((r) => r && !r.deletedAt && (r.id === rId || r.sourceAutoId === rId));
-      if (rem && !seenRemIds.has(rem.id)) {
-        seenRemIds.add(rem.id);
-        scopedReminders.push(sanitizeDelegatedRecordServer(rem, 'reminder'));
-      }
-    }
-  }
-
-  return {
-    accData: {
-      delegations: activeDels,
-      orderFin: scopedOrderFin,
-      reminders: scopedReminders,
-    },
-  };
-}
 
 function canAccessPrivate(user) {
   return Boolean(user && (user.role === 'admin' || user.role === 'accountant'));
@@ -833,32 +563,6 @@ function mergePrivatePartSecurely(prevPrivate = {}, rawIncoming = {}, user, { de
 
   if (nextAcc && typeof nextAcc === 'object') {
     const safeAcc = { ...nextAcc };
-
-    const accV6ArrayKeys = [
-      'platformConfigs',
-      'platformSales',
-      'settlements',
-      'cashTxns',
-      'supplierPurchases',
-      'supplierDispatches',
-      'discountBatches',
-      'reminders',
-      'delegations',
-    ];
-    if (prevAcc && typeof prevAcc === 'object') {
-      for (const k of accV6ArrayKeys) {
-        if (delta && Array.isArray(prevAcc[k]) && Array.isArray(safeAcc[k])) {
-          safeAcc[k] = mergeRowsByIdDelta(prevAcc[k], safeAcc[k]);
-        } else if (safeAcc[k] === undefined && Array.isArray(prevAcc[k])) {
-          safeAcc[k] = prevAcc[k];
-        } else if (user.role !== 'admin' && Array.isArray(prevAcc[k]) && Array.isArray(safeAcc[k])) {
-          safeAcc[k] = keepMissingRows(prevAcc[k], safeAcc[k]);
-        }
-      }
-      if (safeAcc.schemaVersion === undefined && prevAcc.schemaVersion !== undefined) {
-        safeAcc.schemaVersion = prevAcc.schemaVersion;
-      }
-    }
 
     // Append-only accounting audit log enforcement
     const prevAudit = Array.isArray(prevAcc?.audit) ? prevAcc.audit : [];
@@ -1399,9 +1103,31 @@ function authenticate(req) {
   const auth = req.headers.authorization || '';
   if (!auth.startsWith('Bearer ')) return null;
   const user = verifyToken(auth.slice(7).trim());
-  if (!user || !user.pv || user.pv !== passwordVersion(user.role)) return null;
+  if (!user) return null;
   if (user.jti && isTokenRevoked(user.jti)) return null;
+  if (user.sid) {
+    // حساب مستقل: نشست و وضعیت کاربر در سرور بررسی می‌شود؛ نقش همیشه از ذخیره‌گاه می‌آید، نه از توکن
+    const u = accounts.validateSession(String(user.sid), String(user.uid || ''));
+    if (!u) return null;
+    accounts.touchSession(String(user.sid));
+    return {
+      email: u.email, role: u.role, hasPrivateAccess: u.role === 'accountant',
+      uid: u.id, sid: String(user.sid), name: u.name, jti: user.jti, exp: user.exp,
+    };
+  }
+  if (!user.pv || user.pv !== passwordVersion(user.role)) return null;
   return user;
+}
+
+function issueAccountLogin(req, u) {
+  const session = accounts.createSession(u.id, { ip: clientIp(req), ua: req.headers['user-agent'] || '' });
+  if (!session) return null;
+  const user = {
+    email: u.email, role: u.role, hasPrivateAccess: u.role === 'accountant',
+    uid: u.id, name: u.name, mustChangePassword: Boolean(u.mustChangePassword),
+  };
+  const accessToken = signToken({ email: u.email, uid: u.id, sid: session.id });
+  return { accessToken, expiresIn: TOKEN_TTL_SECONDS, user };
 }
 
 function isAllowedMutationOrigin(req) {
@@ -1422,148 +1148,134 @@ function cleanStr(val, max = 200) {
   return String(val ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 }
 
+const ACCOUNT_ERROR_STATUS = {
+  not_found: 404, email_exists: 409, reserved_email: 409, bad_email: 400, bad_role: 400, bad_name: 400,
+  bad_status: 400, no_password: 409, not_invited: 409, invited: 409, inactive: 409,
+  weak_password: 400, invalid_token: 400, bad_old: 400,
+};
+const USER_ID_RE = /^usr_[0-9a-f]{24}$/;
+const SESSION_ID_RE = /^ses_[0-9a-f]{32}$/;
+const INVITE_ID_RE = /^inv_[0-9a-f]{24}$/;
 
-// ---------- دریافت خودکار تماس‌ها از تلفنچی (CDR Webhook) ----------
-const CDR_WEBHOOK_SECRET = (process.env.CDR_WEBHOOK_SECRET || '').trim();
-const CDR_INBOX_FILE = path.join(RAW_DATA_DIR, 'cdr-inbox.json');
+function accountFail(req, res, result) {
+  return sendJson(req, res, ACCOUNT_ERROR_STATUS[result.code] || 400, { error: result.error, code: result.code });
+}
+function invitePayload(inv) {
+  // توکن خام فقط همین یک بار برمی‌گردد و در سرور ذخیره نمی‌شود
+  return { token: inv.token, kind: inv.kind, expiresAt: inv.expiresAt, inviteId: inv.inviteId, path: `/#/invite/${inv.token}` };
+}
 
-function gregorianToJalaliParts(gy, gm, gd) {
-  const gdm = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
-  const gy2 = gm > 2 ? gy + 1 : gy;
-  let days =
-    355666 + 365 * gy + Math.floor((gy2 + 3) / 4) - Math.floor((gy2 + 99) / 100) + Math.floor((gy2 + 399) / 400) + gd + gdm[gm - 1];
-  let jy = -1595 + 33 * Math.floor(days / 12053);
-  days %= 12053;
-  jy += 4 * Math.floor(days / 1461);
-  days %= 1461;
-  if (days > 365) {
-    jy += Math.floor((days - 1) / 365);
-    days = (days - 1) % 365;
+/** مسیرهای حساب‌های مستقل. true یعنی درخواست رسیدگی شد. */
+async function handleAccountsApi(req, res, pathname) {
+  const method = req.method;
+
+  if (pathname === '/api/v1/auth/me' && method === 'GET') {
+    const user = authenticate(req);
+    if (!user) return sendJson(req, res, 401, { error: 'نشست کاربری معتبر نیست.' }), true;
+    return sendJson(req, res, 200, { user }), true;
   }
-  const jm = days < 186 ? 1 + Math.floor(days / 31) : 7 + Math.floor((days - 186) / 30);
-  const jd = 1 + (days < 186 ? days % 31 : (days - 186) % 30);
-  return [jy, jm, jd];
-}
 
-function tehranDateTimeFromEpoch(epochSec) {
-  const d = new Date((epochSec + 3.5 * 3600) * 1000);
-  const [jy, jm, jd] = gregorianToJalaliParts(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
-  const p2 = (n) => String(n).padStart(2, '0');
-  return {
-    date: `${jy}/${p2(jm)}/${p2(jd)}`,
-    time: `${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}:${p2(d.getUTCSeconds())}`,
-  };
-}
-
-function cdrPhoneDigits(v) {
-  return String(v ?? '').replace(/[^0-9]/g, '');
-}
-
-function cdrToPbxCall(payload) {
-  const d = payload?.data && typeof payload.data === 'object' ? payload.data : payload || {};
-  const callId = String(d.call_id || d.cuid || d.uniqueid || '').slice(0, 64);
-  if (!callId) return null;
-  const type = String(d.type || d.direction || '').toLowerCase();
-  const outbound = type.startsWith('out');
-  const status = String(d.status || '').toUpperCase();
-  const talk = Math.max(0, Math.round(Number(d.time_talk ?? d.duration ?? 0) || 0));
-  const wait = Math.max(0, Math.round(Number(d.time_wait ?? 0) || 0));
-  const answered = status === 'ANSWERED' || (status !== 'NO ANSWER' && talk > 0);
-  const extCandidate = d.exten?.caller_id || d.exten?.number || d.exten?.id || '';
-  const customerRaw = outbound ? d.call_dest || d.call_number : d.call_source;
-  const ownRaw = outbound ? d.call_source || extCandidate : extCandidate || d.call_dest;
-  const cust = cdrPhoneDigits(customerRaw);
-  if (!cust) return null;
-  const own = cdrPhoneDigits(ownRaw);
-  const local = cust.startsWith('98') ? `0${cust.slice(2)}` : cust.startsWith('0') ? cust : `0${cust}`;
-  const intl = cust.startsWith('98') ? cust : `98${cust.replace(/^0+/, '')}`;
-  let epoch = Number(String(callId).split('.')[0]);
-  if (!(epoch > 1_000_000_000 && epoch < 4_000_000_000)) epoch = Math.floor(Date.now() / 1000);
-  const { date, time } = tehranDateTimeFromEpoch(epoch);
-  return {
-    id: callId,
-    phone: intl,
-    date,
-    time,
-    direction: outbound ? 'outbound' : 'inbound',
-    durationSec: talk,
-    missed: !answered,
-    extName: own,
-    extPhone: own,
-    via: 'telefonchy',
-    legacy: [callId, own, local, outbound ? 'o' : 'i', answered ? 'a' : 'm', wait, talk, date, time],
-  };
-}
-
-function pushCdrInbox(entry) {
-  try {
-    let arr = [];
-    try {
-      arr = JSON.parse(fs.readFileSync(CDR_INBOX_FILE, 'utf8'));
-    } catch {
-      arr = [];
+  if (pathname === '/api/v1/auth/invite/accept' && method === 'POST') {
+    const ip = clientIp(req);
+    if (loginBlocked(ip)) {
+      res.setHeader('Retry-After', String(loginRetryAfterSeconds(ip)));
+      return sendJson(req, res, 429, { error: 'تلاش ناموفق زیاد بود. ۱۵ دقیقه دیگر دوباره امتحان کنید.' }), true;
     }
-    arr.unshift(entry);
-    fs.writeFileSync(CDR_INBOX_FILE, JSON.stringify(arr.slice(0, 50)));
-  } catch {
-    /* بدون خطا برای وبهوک */
-  }
-}
-
-
-// ---------- پراکسی امن تلفنچی (جزئیات تماس و صدا؛ صدا ذخیره نمی‌شود) ----------
-const TELEFONCHY_CFG_FILE = path.join(RAW_DATA_DIR, 'telefonchy.json');
-const TELEFONCHY_BASE = 'https://panel.telefonchy.com/webservice/v1';
-const TELEFONCHY_MAX_AUDIO = 60 * 1024 * 1024;
-
-function readTelefonchyCfg() {
-  let cfg = {};
-  try {
-    cfg = JSON.parse(fs.readFileSync(TELEFONCHY_CFG_FILE, 'utf8')) || {};
-  } catch {
-    cfg = {};
-  }
-  const token = String(process.env.TELEFONCHY_TOKEN || cfg.token || '').trim();
-  return { token, serviceId: String(cfg.serviceId || process.env.TELEFONCHY_SERVICE_ID || '').trim() };
-}
-
-async function telefonchyFetch(pathAndQuery, { binary = false } = {}) {
-  const { token } = readTelefonchyCfg();
-  if (!token) throw Object.assign(new Error('توکن تلفنچی هنوز در تنظیمات سرور ذخیره نشده است.'), { status: 412 });
-  const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), 20000);
-  try {
-    const r = await fetch(`${TELEFONCHY_BASE}${pathAndQuery}`, { headers: { 'webservice-token': token, Accept: binary ? '*/*' : 'application/json' }, signal: ctl.signal });
-    if (!r.ok) throw Object.assign(new Error(`تلفنچی پاسخ ${r.status} داد.`), { status: r.status === 404 ? 404 : 502 });
-    if (binary) {
-      const len = Number(r.headers.get('content-length') || 0);
-      if (len > TELEFONCHY_MAX_AUDIO) throw Object.assign(new Error('فایل صوتی بیش از حد بزرگ است.'), { status: 413 });
-      const buf = Buffer.from(await r.arrayBuffer());
-      if (buf.length > TELEFONCHY_MAX_AUDIO) throw Object.assign(new Error('فایل صوتی بیش از حد بزرگ است.'), { status: 413 });
-      return { buf, type: r.headers.get('content-type') || 'audio/mpeg' };
+    const body = await readJsonBody(req, 4096);
+    const result = await accounts.acceptToken(String(body.token || ''), String(body.password || ''));
+    if (!result.ok) {
+      if (result.code === 'invalid_token') recordLoginFail(ip);
+      return accountFail(req, res, result), true;
     }
-    return await r.json();
-  } catch (e) {
-    if (e?.name === 'AbortError') throw Object.assign(new Error('پاسخ تلفنچی دیر آمد.'), { status: 504 });
-    throw e;
-  } finally {
-    clearTimeout(timer);
+    const login = issueAccountLogin(req, result.user);
+    return sendJson(req, res, 200, login || { ok: true }), true;
   }
-}
 
-function findDeepKey(obj, key, depth = 0) {
-  if (!obj || typeof obj !== 'object' || depth > 5) return '';
-  if (obj[key] !== undefined && obj[key] !== null && obj[key] !== false && obj[key] !== '') return obj[key];
-  for (const v of Object.values(obj)) {
-    const r = findDeepKey(v, key, depth + 1);
-    if (r) return r;
+  if (pathname === '/api/v1/auth/password/change' && method === 'POST') {
+    const user = authenticate(req);
+    if (!user) return sendJson(req, res, 401, { error: 'نشست کاربری معتبر نیست.' }), true;
+    if (!user.sid) {
+      return sendJson(req, res, 400, { error: 'رمز حساب‌های اصلی سامانه از تنظیمات سرور تغییر می‌کند.', code: 'env_account' }), true;
+    }
+    const body = await readJsonBody(req, 4096);
+    const result = await accounts.changePassword(user.uid, String(body.oldPassword || ''), String(body.newPassword || ''), user.sid);
+    if (!result.ok) return accountFail(req, res, result), true;
+    if (user.jti) revokeTokenJti(user.jti, user.exp);
+    const fresh = result.session
+      ? { accessToken: signToken({ email: user.email, uid: user.uid, sid: result.session.id }), expiresIn: TOKEN_TTL_SECONDS }
+      : {};
+    return sendJson(req, res, 200, { ok: true, ...fresh }), true;
   }
-  return '';
-}
 
-function cleanCallIdParam(v) {
-  const id = String(v || '').trim();
-  return /^[A-Za-z0-9._-]{3,80}$/.test(id) ? id : '';
+  if (!pathname.startsWith('/api/v1/admin/')) return false;
+
+  // ---- فقط مالک (حساب ADMIN محیطی). حساب‌های مستقل هرگز مدیر نمی‌شوند ----
+  const owner = authenticate(req);
+  if (!owner) return sendJson(req, res, 401, { error: 'ابتدا وارد شوید.' }), true;
+  if (owner.role !== 'admin' || owner.sid) return sendJson(req, res, 403, { error: 'این بخش فقط برای مالک سامانه است.' }), true;
+
+  if (pathname === '/api/v1/admin/users' && method === 'GET') {
+    return sendJson(req, res, 200, { users: accounts.listUsers(), invites: accounts.listInvites() }), true;
+  }
+  if (pathname === '/api/v1/admin/users' && method === 'POST') {
+    const body = await readJsonBody(req, 4096);
+    const result = accounts.createUser({
+      email: body.email, name: body.name, title: body.title, role: String(body.role || ''), createdBy: owner.email,
+    });
+    if (!result.ok) return accountFail(req, res, result), true;
+    return sendJson(req, res, 201, { user: result.user, invite: invitePayload(result.invite) }), true;
+  }
+  if (pathname === '/api/v1/admin/sessions' && method === 'GET') {
+    return sendJson(req, res, 200, { sessions: accounts.listSessions() }), true;
+  }
+
+  let m = pathname.match(/^\/api\/v1\/admin\/sessions\/([^/]+)\/revoke$/);
+  if (m && method === 'POST') {
+    if (!SESSION_ID_RE.test(m[1])) return sendJson(req, res, 404, { error: 'نشست پیدا نشد.' }), true;
+    const result = accounts.revokeSession(m[1]);
+    return (result.ok ? sendJson(req, res, 200, { ok: true }) : accountFail(req, res, result)), true;
+  }
+  m = pathname.match(/^\/api\/v1\/admin\/invites\/([^/]+)\/revoke$/);
+  if (m && method === 'POST') {
+    if (!INVITE_ID_RE.test(m[1])) return sendJson(req, res, 404, { error: 'دعوت‌نامه پیدا نشد.' }), true;
+    const result = accounts.revokeInvite(m[1]);
+    return (result.ok ? sendJson(req, res, 200, { ok: true }) : accountFail(req, res, result)), true;
+  }
+
+  m = pathname.match(/^\/api\/v1\/admin\/users\/([^/]+)(?:\/([a-z-]+))?$/);
+  if (m) {
+    const id = m[1];
+    const action = m[2] || '';
+    if (!USER_ID_RE.test(id)) return sendJson(req, res, 404, { error: 'کاربر پیدا نشد.' }), true;
+    if (!action && method === 'GET') {
+      const u = accounts.getUser(id);
+      return (u ? sendJson(req, res, 200, { user: u }) : sendJson(req, res, 404, { error: 'کاربر پیدا نشد.' })), true;
+    }
+    if (!action && method === 'PATCH') {
+      const body = await readJsonBody(req, 4096);
+      const patch = {};
+      for (const k of ['name', 'title', 'role']) if (body[k] !== undefined) patch[k] = body[k];
+      const result = accounts.updateUser(id, patch);
+      return (result.ok ? sendJson(req, res, 200, { user: result.user }) : accountFail(req, res, result)), true;
+    }
+    if (method === 'POST') {
+      const statusMap = { disable: 'disabled', enable: 'active', block: 'blocked', delete: 'deleted' };
+      let result = null;
+      if (statusMap[action]) result = accounts.setStatus(id, statusMap[action]);
+      else if (action === 'revoke-sessions') result = accounts.revokeUserSessions(id);
+      else if (action === 'invite') result = accounts.reissueInvite(id);
+      else if (action === 'reset-link') result = accounts.issueResetLink(id);
+      if (result) {
+        if (!result.ok) return accountFail(req, res, result), true;
+        const out = { ok: true };
+        if (result.user) out.user = result.user;
+        if (result.invite) out.invite = invitePayload(result.invite);
+        if (result.revoked !== undefined) out.revoked = result.revoked;
+        return sendJson(req, res, 200, out), true;
+      }
+    }
+  }
+  return sendJson(req, res, 404, { error: 'مسیر API یافت نشد.' }), true;
 }
 
 async function handleApi(req, res, pathname) {
@@ -1583,7 +1295,6 @@ async function handleApi(req, res, pathname) {
     req.method !== 'GET' &&
     req.method !== 'HEAD' &&
     pathname !== '/api/v1/link-orders' &&
-    !pathname.startsWith('/api/v1/cdr/telefonchy/') &&
     !isAllowedMutationOrigin(req)
   ) {
     return sendJson(req, res, 403, { error: 'مبدا درخواست (Origin) مجاز نیست.' });
@@ -1640,11 +1351,20 @@ async function handleApi(req, res, pathname) {
       candidateCred = ROLE_CREDENTIALS.viewer;
     }
 
-    // Constant-time scrypt execution regardless of whether the email exists
-    const verified = candidateCred
-      ? verifyScryptCredential(password, candidateCred)
-      : (verifyScryptCredential(password || 'dummy-check', DUMMY_LOGIN_CREDENTIAL), false);
+    // یک scrypt در هر مسیر: حساب محیطی همین‌جا، حساب‌های مستقل در accounts.verifyLogin (با هش ساختگی)
+    const verified = candidateCred ? verifyScryptCredential(password, candidateCred) : false;
     const role = verified ? candidateRole : '';
+
+    if (!role && !candidateCred) {
+      const acct = await accounts.verifyLogin(email, password);
+      if (acct.ok) {
+        const login = issueAccountLogin(req, acct.user);
+        if (login) {
+          clearLoginFails(ip, email);
+          return sendJson(req, res, 200, login);
+        }
+      }
+    }
 
     if (!role) {
       recordLoginFail(ip, email);
@@ -1667,100 +1387,15 @@ async function handleApi(req, res, pathname) {
       return sendJson(req, res, 401, { error: 'نشست کاربری معتبر نیست.' });
     }
     if (user.jti) revokeTokenJti(user.jti, user.exp);
+    if (user.sid) accounts.revokeSession(user.sid);
     return sendJson(req, res, 200, { ok: true });
   }
 
+  if (pathname.startsWith('/api/v1/auth/') || pathname.startsWith('/api/v1/admin/')) {
+    if (await handleAccountsApi(req, res, pathname)) return;
+  }
+
   // Stage 7: Public rate-limited customer link-order submission (INSERT ONLY, never returns other orders)
-  // دریافت تماس از تلفنچی: آدرس شامل کلید مخفی است
-  if (pathname.startsWith('/api/v1/cdr/telefonchy/')) {
-    const rest = pathname.slice('/api/v1/cdr/telefonchy/'.length).split('/');
-    const given = Buffer.from(decodeURIComponent(rest[0] || ''));
-    const want = Buffer.from(CDR_WEBHOOK_SECRET);
-    if (!CDR_WEBHOOK_SECRET || given.length !== want.length || !crypto.timingSafeEqual(given, want)) {
-      return sendJson(req, res, 404, { error: 'پیدا نشد.' });
-    }
-    if (req.method === 'GET' && rest[1] === 'inbox') {
-      let arr = [];
-      try {
-        arr = JSON.parse(fs.readFileSync(CDR_INBOX_FILE, 'utf8'));
-      } catch {
-        arr = [];
-      }
-      return sendJson(req, res, 200, { count: arr.length, items: arr });
-    }
-    if (req.method === 'POST') {
-      const body = await readJsonBody(req, 64 * 1024);
-      const call = cdrToPbxCall(body);
-      pushCdrInbox({ at: Date.now(), parsed: Boolean(call), body });
-      if (!call) return sendJson(req, res, 200, { ok: true, stored: false });
-      const db = readDb();
-      const priv = db.privatePart || {};
-      const crmData = priv.crmData && typeof priv.crmData === 'object' ? priv.crmData : {};
-      const list = Array.isArray(crmData.pbxCalls) ? crmData.pbxCalls : [];
-      if (list.some((c) => c && c.id === call.id)) return sendJson(req, res, 200, { ok: true, duplicate: true });
-      const next = {
-        ...db,
-        privatePart: { ...priv, crmData: { ...crmData, pbxCalls: [...list, call] } },
-        rev: (db.rev || 1) + 1,
-        updatedAt: Date.now(),
-      };
-      writeDbAtomic(next);
-      return sendJson(req, res, 200, { ok: true, stored: true });
-    }
-    return sendJson(req, res, 405, { error: 'روش درخواست مجاز نیست.' });
-  }
-
-  if (pathname.startsWith('/api/v1/telefonchy/') && pathname !== '/api/v1/telefonchy/') {
-    const sub = pathname.slice('/api/v1/telefonchy/'.length);
-    const user = authenticate(req);
-    if (!user) return sendJson(req, res, 401, { error: 'ابتدا با حساب کاربری خود وارد سرور شوید.' });
-    if (!hasRouteRole(user, `${req.method}:/api/v1/telefonchy/${sub}`)) {
-      return sendJson(req, res, 403, { error: 'نقش کاربری شما اجازه این کار را ندارد.' });
-    }
-    try {
-      if (sub === 'config' && req.method === 'GET') {
-        const c = readTelefonchyCfg();
-        return sendJson(req, res, 200, { configured: Boolean(c.token), serviceId: c.serviceId });
-      }
-      if (sub === 'config' && req.method === 'PUT') {
-        const body = await readJsonBody(req, 8 * 1024);
-        const token = String(body.token || '').trim().slice(0, 200);
-        const serviceId = String(body.serviceId || '').trim().slice(0, 80);
-        const prev = readTelefonchyCfg();
-        fs.writeFileSync(TELEFONCHY_CFG_FILE, JSON.stringify({ token: token || prev.token, serviceId: serviceId || prev.serviceId }), { mode: 0o600 });
-        return sendJson(req, res, 200, { ok: true, configured: Boolean(token || prev.token) });
-      }
-      const reqUrl = new URL(req.url || '/', 'http://localhost');
-      const callId = cleanCallIdParam(reqUrl.searchParams.get('call_id'));
-      if (!callId) return sendJson(req, res, 400, { error: 'شناسه تماس نامعتبر است.' });
-      if (sub === 'call' && req.method === 'GET') {
-        const data = await telefonchyFetch(`/call?call_id=${encodeURIComponent(callId)}`);
-        return sendJson(req, res, 200, data);
-      }
-      if (sub === 'audio' && req.method === 'GET') {
-        const kind = reqUrl.searchParams.get('kind') === 'voicemail' ? 'voicemail' : 'call';
-        const detail = await telefonchyFetch(`/call?call_id=${encodeURIComponent(callId)}`);
-        const fileId = String(findDeepKey(detail, 'file_id') || '').slice(0, 120);
-        const cuid = String(findDeepKey(detail, 'cuid') || callId).slice(0, 120);
-        if (!fileId) return sendJson(req, res, 404, { error: 'برای این تماس فایل صوتی ضبط نشده است.' });
-        const q = `file_id=${encodeURIComponent(fileId)}&cuid=${encodeURIComponent(cuid)}`;
-        const audio = await telefonchyFetch(kind === 'voicemail' ? `/calls/voicemail/voice?${q}` : `/calls/record?${q}`, { binary: true });
-        setCommonHeaders(req, res);
-        res.writeHead(200, {
-          'Content-Type': /^audio\//i.test(audio.type) ? audio.type : 'audio/mpeg',
-          'Content-Length': audio.buf.length,
-          'Cache-Control': 'no-store',
-          'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'",
-        });
-        res.end(audio.buf);
-        return;
-      }
-      return sendJson(req, res, 405, { error: 'روش درخواست مجاز نیست.' });
-    } catch (e) {
-      return sendJson(req, res, e?.status || 502, { error: e?.message || 'ارتباط با تلفنچی ناموفق بود.' });
-    }
-  }
-
   if (pathname === '/api/v1/link-orders' && req.method === 'POST') {
     if (!checkLinkRateLimit(req)) {
       res.setHeader('Retry-After', String(Math.ceil(LINK_RATE_WINDOW_MS / 1000)));
@@ -1950,7 +1585,7 @@ async function handleApi(req, res, pathname) {
       'Content-Disposition': `attachment; filename="${requestedName}"`,
       'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'",
     });
-    streamFileSafely(targetPath, res);
+    fs.createReadStream(targetPath).pipe(res);
     return;
   }
 
@@ -2034,14 +1669,12 @@ async function handleApi(req, res, pathname) {
     };
 
     const allowPrivate = canAccessPrivate(user);
-    const scopedPriv = !allowPrivate ? buildScopedPrivatePartForUser(db, user) : {};
-    const hasScopedPriv = !allowPrivate && Boolean(scopedPriv?.accData?.delegations?.length);
     const roleScope = allowPrivate ? 'priv' : 'pub';
     const fullPub = db.publicPart || {};
-    const fullPriv = allowPrivate ? db.privatePart || {} : scopedPriv;
+    const fullPriv = allowPrivate ? db.privatePart || {} : {};
 
     if (!requestedSections || !requestedSections.length) {
-      const fullCacheKey = !sinceUpdatedAt && !hasScopedPriv ? `${currentRev}:${roleScope}:*` : '';
+      const fullCacheKey = !sinceUpdatedAt ? `${currentRev}:${roleScope}:*` : '';
       if (fullCacheKey && syncResponseCache.has(fullCacheKey)) {
         return sendJson(req, res, 200, null, { cacheKey: fullCacheKey });
       }
@@ -2069,7 +1702,7 @@ async function handleApi(req, res, pathname) {
     }
 
     const sortedSecKey = Array.from(new Set(requestedSections)).sort().join(',');
-    const secCacheKey = !sinceUpdatedAt && !hasScopedPriv ? `${currentRev}:${roleScope}:${sortedSecKey}` : '';
+    const secCacheKey = !sinceUpdatedAt ? `${currentRev}:${roleScope}:${sortedSecKey}` : '';
     if (secCacheKey && syncResponseCache.has(secCacheKey)) {
       return sendJson(req, res, 200, null, { cacheKey: secCacheKey });
     }
@@ -2081,7 +1714,7 @@ async function handleApi(req, res, pathname) {
       if (PUBLIC_SYNC_SECTIONS.has(sec) && sec in fullPub) {
         publicPart[sec] = filterSectionValue(sec, fullPub[sec]);
         servedSections.push(sec);
-      } else if (PRIVATE_SYNC_SECTIONS.has(sec) && (allowPrivate || (hasScopedPriv && sec === 'accData')) && sec in fullPriv) {
+      } else if (PRIVATE_SYNC_SECTIONS.has(sec) && allowPrivate && sec in fullPriv) {
         privatePart[sec] = filterSectionValue(sec, fullPriv[sec]);
         servedSections.push(sec);
       }
@@ -2393,294 +2026,6 @@ async function handleApi(req, res, pathname) {
     });
   }
 
-  if (pathname === '/api/v1/delegations/record' && req.method === 'GET') {
-    const user = authenticate(req);
-    if (!user) return sendJson(req, res, 401, { error: 'ابتدا با حساب کاربری خود وارد سرور شوید.' });
-    if (!hasRouteRole(user, 'GET:/api/v1/delegations/record')) {
-      return sendJson(req, res, 403, { error: 'نقش کاربری شما اجازه مشاهده رکورد واگذاری را ندارد.' });
-    }
-    const reqUrl = new URL(req.url || '/', 'http://localhost');
-    const delegationId = String(reqUrl.searchParams.get('delegationId') || '').trim();
-    const refType = String(reqUrl.searchParams.get('refType') || '').trim();
-    const refId = String(reqUrl.searchParams.get('refId') || '').trim();
-    const db = readDb();
-    const delegations = Array.isArray(db?.privatePart?.accData?.delegations) ? db.privatePart.accData.delegations : [];
-    const d = delegationId
-      ? delegations.find((x) => x && !x.deletedAt && x.id === delegationId)
-      : delegations.find(
-          (x) =>
-            x &&
-            !x.deletedAt &&
-            String(x.scope?.refType || '') === refType &&
-            String(x.scope?.refId || '') === refId &&
-            (canAccessPrivate(user) || isDelegationActiveForUser(x, user, '', { refType, refId }))
-        );
-    if (!d) {
-      return sendJson(req, res, 403, { error: 'واگذاری معتبر برای این رکورد وجود ندارد.' });
-    }
-    const isPriv = canAccessPrivate(user);
-    if (!isPriv) {
-      const refCheck = refType && refId ? { refType, refId } : null;
-      if (!isDelegationActiveForUser(d, user, '', refCheck)) {
-        return sendJson(req, res, 403, { error: 'دسترسی موقت این کار منقضی، لغو یا خارج از محدوده مجاز است.' });
-      }
-    }
-    const record = findScopedRecordForServer(db, d);
-    if (!record) {
-      return sendJson(req, res, 404, { error: 'رکورد متصل به واگذاری یافت نشد.' });
-    }
-    return sendJson(req, res, 200, { ok: true, delegation: d, record });
-  }
-
-  if (pathname === '/api/v1/delegations/submit-result' && req.method === 'POST') {
-    const user = authenticate(req);
-    if (!user) return sendJson(req, res, 401, { error: 'ابتدا با حساب کاربری خود وارد سرور شوید.' });
-    if (!hasRouteRole(user, 'POST:/api/v1/delegations/submit-result')) {
-      return sendJson(req, res, 403, { error: 'نقش کاربری شما اجازه ثبت نتیجه واگذاری را ندارد.' });
-    }
-    const body = await readJsonBody(req);
-    if (!body || typeof body !== 'object') {
-      return sendJson(req, res, 400, { error: 'بدنه درخواست نامعتبر است.' });
-    }
-    // جلوگیری از دستکاری مستقیم مالی/حسابداری یا تأیید خودکار از سمت همکار
-    for (const forbidden of ['cashTxns', 'accounts', 'journal', 'buy', 'profit', 'approved', 'approvalStatus']) {
-      if (forbidden in body && body[forbidden] !== undefined && body[forbidden] !== 'pending_accountant') {
-        return sendJson(req, res, 403, { error: 'تغییر مستقیم اسناد مالی یا تأیید حسابداری توسط همکار مجاز نیست.' });
-      }
-    }
-    const delegationId = String(body.delegationId || '').trim();
-    if (!delegationId) return sendJson(req, res, 400, { error: 'شناسه واگذاری الزامی است.' });
-
-    const prev = readDb();
-    const prevPriv = prev.privatePart || {};
-    const accData = prevPriv.accData && typeof prevPriv.accData === 'object' ? { ...prevPriv.accData } : {};
-    const delegations = Array.isArray(accData.delegations) ? [...accData.delegations] : [];
-    const idx = delegations.findIndex((x) => x && !x.deletedAt && x.id === delegationId);
-    if (idx < 0) {
-      return sendJson(req, res, 403, { error: 'واگذاری معتبر یافت نشد.' });
-    }
-    const cur = delegations[idx];
-    const reqType = String(body.resultType || 'followup').trim();
-    const reqAction =
-      reqType === 'payment_receipt'
-        ? 'record_payment_receipt'
-        : cur.scope?.refType === 'supplier_dispatch' && reqType === 'supplier_dispatch'
-          ? 'confirm_supplier_dispatch'
-          : 'record_followup';
-
-    const refCheck =
-      body.refType && body.refId ? { refType: String(body.refType), refId: String(body.refId) } : null;
-
-    if (!canAccessPrivate(user) && !isDelegationActiveForUser(cur, user, reqAction, refCheck)) {
-      return sendJson(req, res, 403, { error: 'این واگذاری منقضی یا لغو شده یا مجوز ثبت این عملیات برای شما فعال نیست.' });
-    }
-
-    const amountVal = Math.max(0, Math.round(Number(body.amount || 0)));
-    const noteVal = String(body.note || '').trim().slice(0, 300);
-    const receiptTextVal = String(body.receiptText || '').trim().slice(0, 400);
-    const receiptImageIdVal = String(body.receiptImageId || '').trim().slice(0, 120);
-    if (reqAction === 'record_payment_receipt' && amountVal <= 0 && !receiptTextVal && !receiptImageIdVal) {
-      return sendJson(req, res, 400, { error: 'ثبت مبلغ یا مشخصات رسید پرداخت الزامی است.' });
-    }
-    if (reqAction !== 'record_payment_receipt' && !noteVal && !receiptImageIdVal) {
-      return sendJson(req, res, 400, { error: 'ثبت شرح نتیجه پیگیری الزامی است.' });
-    }
-
-    const now = Date.now();
-    const submission = {
-      id: `sub_${crypto.randomBytes(6).toString('hex')}`,
-      type: reqType.slice(0, 40),
-      action: reqAction,
-      amount: amountVal,
-      paidAt: String(body.paidAt || '').trim().slice(0, 20),
-      accountHint: String(body.accountHint || '').trim().slice(0, 80),
-      receiptImageId: receiptImageIdVal,
-      receiptText: receiptTextVal,
-      note: noteVal,
-      nextDate: String(body.nextDate || '').trim().slice(0, 20),
-      submittedBy: user.email,
-      submittedAt: now,
-      approvalStatus: 'pending_accountant',
-      reviewedBy: '',
-      reviewedAt: 0,
-      rejectReason: '',
-    };
-
-    const nextDel = {
-      ...cur,
-      pendingSubmission: submission,
-      resultNote: noteVal,
-      resultType: submission.type,
-      version: (cur.version || 0) + 1,
-      updatedAt: now,
-      updatedBy: user.email,
-    };
-    delegations[idx] = nextDel;
-    accData.delegations = delegations;
-    const prevAudit = Array.isArray(accData.audit) ? accData.audit : [];
-    accData.audit = [
-      {
-        id: `aud_del_${crypto.randomBytes(6).toString('hex')}`,
-        at: now,
-        by: user.email,
-        action: 'submit_delegated_result',
-        entity: 'delegation',
-        entityId: nextDel.id,
-        after: { submissionId: submission.id, approvalStatus: 'pending_accountant', amount: amountVal },
-      },
-      ...prevAudit,
-    ].slice(0, 5000);
-
-    const next = {
-      ...prev,
-      privatePart: { ...prevPriv, accData },
-      rev: (prev.rev || 1) + 1,
-      updatedAt: now,
-      updatedBy: user.email,
-    };
-    writeDbAtomic(next);
-    return sendJson(req, res, 200, { ok: true, delegation: nextDel, rev: next.rev });
-  }
-
-  if (pathname === '/api/v1/delegations/approve' && req.method === 'POST') {
-    const user = authenticate(req);
-    if (!user) return sendJson(req, res, 401, { error: 'ابتدا با حساب کاربری خود وارد سرور شوید.' });
-    if (!hasRouteRole(user, 'POST:/api/v1/delegations/approve')) {
-      return sendJson(req, res, 403, { error: 'فقط مدیر یا حسابدار مجاز به تأیید واگذاری است.' });
-    }
-    const body = await readJsonBody(req);
-    const delegationId = String(body?.delegationId || '').trim();
-    const mode = String(body?.mode || 'submission').trim();
-    if (!delegationId) return sendJson(req, res, 400, { error: 'شناسه واگذاری الزامی است.' });
-
-    const prev = readDb();
-    const prevPriv = prev.privatePart || {};
-    const accData = prevPriv.accData && typeof prevPriv.accData === 'object' ? { ...prevPriv.accData } : {};
-    const delegations = Array.isArray(accData.delegations) ? [...accData.delegations] : [];
-    const idx = delegations.findIndex((x) => x && !x.deletedAt && x.id === delegationId);
-    if (idx < 0) return sendJson(req, res, 404, { error: 'واگذاری یافت نشد.' });
-
-    const cur = delegations[idx];
-    const now = Date.now();
-    let nextDel;
-    if (mode === 'access') {
-      const ttlHours = Math.max(1, Math.min(720, Number(body?.ttlHours || 72) || 72));
-      nextDel = {
-        ...cur,
-        status: 'active',
-        expiresAt: cur.expiresAt > now && !body?.ttlHours ? cur.expiresAt : now + ttlHours * 3_600_000,
-        approvedBy: user.email,
-        approvedAt: now,
-        version: (cur.version || 0) + 1,
-        updatedAt: now,
-        updatedBy: user.email,
-      };
-    } else {
-      const sub = cur.pendingSubmission;
-      if (!sub || sub.approvalStatus !== 'pending_accountant') {
-        return sendJson(req, res, 400, { error: 'نتیجه منتظر تأییدی برای این واگذاری وجود ندارد.' });
-      }
-      const approveDecision = body?.decision === 'reject' ? 'rejected' : 'approved';
-      nextDel = {
-        ...cur,
-        status: approveDecision === 'approved' ? 'completed' : cur.status,
-        completedAt: approveDecision === 'approved' ? now : cur.completedAt || 0,
-        pendingSubmission: {
-          ...sub,
-          approvalStatus: approveDecision,
-          reviewedBy: user.email,
-          reviewedAt: now,
-          rejectReason: approveDecision === 'rejected' ? String(body?.reason || '').trim().slice(0, 200) : '',
-        },
-        version: (cur.version || 0) + 1,
-        updatedAt: now,
-        updatedBy: user.email,
-      };
-    }
-
-    delegations[idx] = nextDel;
-    accData.delegations = delegations;
-    const prevAudit = Array.isArray(accData.audit) ? accData.audit : [];
-    accData.audit = [
-      {
-        id: `aud_del_${crypto.randomBytes(6).toString('hex')}`,
-        at: now,
-        by: user.email,
-        action: mode === 'access' ? 'approve_delegation' : 'review_delegated_submission',
-        entity: 'delegation',
-        entityId: nextDel.id,
-        after: { status: nextDel.status, approvalStatus: nextDel.pendingSubmission?.approvalStatus || '' },
-      },
-      ...prevAudit,
-    ].slice(0, 5000);
-
-    const next = {
-      ...prev,
-      privatePart: { ...prevPriv, accData },
-      rev: (prev.rev || 1) + 1,
-      updatedAt: now,
-      updatedBy: user.email,
-    };
-    writeDbAtomic(next);
-    return sendJson(req, res, 200, { ok: true, delegation: nextDel, rev: next.rev });
-  }
-
-  if (pathname === '/api/v1/delegations/revoke' && req.method === 'POST') {
-    const user = authenticate(req);
-    if (!user) return sendJson(req, res, 401, { error: 'ابتدا با حساب کاربری خود وارد سرور شوید.' });
-    if (!hasRouteRole(user, 'POST:/api/v1/delegations/revoke')) {
-      return sendJson(req, res, 403, { error: 'فقط مدیر یا حسابدار مجاز به لغو واگذاری است.' });
-    }
-    const body = await readJsonBody(req);
-    const delegationId = String(body?.delegationId || '').trim();
-    if (!delegationId) return sendJson(req, res, 400, { error: 'شناسه واگذاری الزامی است.' });
-
-    const prev = readDb();
-    const prevPriv = prev.privatePart || {};
-    const accData = prevPriv.accData && typeof prevPriv.accData === 'object' ? { ...prevPriv.accData } : {};
-    const delegations = Array.isArray(accData.delegations) ? [...accData.delegations] : [];
-    const idx = delegations.findIndex((x) => x && !x.deletedAt && x.id === delegationId);
-    if (idx < 0) return sendJson(req, res, 404, { error: 'واگذاری یافت نشد.' });
-
-    const cur = delegations[idx];
-    const now = Date.now();
-    const nextDel = {
-      ...cur,
-      status: 'revoked',
-      revokedBy: user.email,
-      revokedAt: now,
-      revokeReason: String(body?.reason || 'لغو دستی').trim().slice(0, 200),
-      version: (cur.version || 0) + 1,
-      updatedAt: now,
-      updatedBy: user.email,
-    };
-    delegations[idx] = nextDel;
-    accData.delegations = delegations;
-    const prevAudit = Array.isArray(accData.audit) ? accData.audit : [];
-    accData.audit = [
-      {
-        id: `aud_del_${crypto.randomBytes(6).toString('hex')}`,
-        at: now,
-        by: user.email,
-        action: 'revoke_delegation',
-        entity: 'delegation',
-        entityId: nextDel.id,
-        after: { status: 'revoked', reason: nextDel.revokeReason },
-      },
-      ...prevAudit,
-    ].slice(0, 5000);
-
-    const next = {
-      ...prev,
-      privatePart: { ...prevPriv, accData },
-      rev: (prev.rev || 1) + 1,
-      updatedAt: now,
-      updatedBy: user.email,
-    };
-    writeDbAtomic(next);
-    return sendJson(req, res, 200, { ok: true, delegation: nextDel, rev: next.rev });
-  }
-
   return sendJson(req, res, 404, { error: 'مسیر API یافت نشد.' });
 }
 
@@ -2811,23 +2156,7 @@ function serveStatic(req, res, pathname) {
     res.end();
     return;
   }
-  streamFileSafely(filePath, res);
-}
-
-function streamFileSafely(filePath, res) {
-  const stream = fs.createReadStream(filePath);
-  stream.on('error', () => {
-    if (!res.headersSent) {
-      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
-      res.end('Not Found');
-    } else if (!res.writableEnded) {
-      res.end();
-    }
-  });
-  res.on('close', () => {
-    if (!stream.destroyed) stream.destroy();
-  });
-  stream.pipe(res);
+  fs.createReadStream(filePath).pipe(res);
 }
 
 const server = http.createServer(async (req, res) => {
