@@ -5,7 +5,6 @@ import { esc, hasPermission, can, sessionStore } from './core/security.js';
 import { faNumber, todayLongPersian, daysUntilJalaliBirthday, toJalaliISO } from './core/jalali.js';
 import { getActiveAdapter } from './services/backendAdapter.js';
 import { showToast, closeDialog, pushOverlayHistory } from './ui/feedback.js';
-import { applyThemeAppearance, readSavedThemePrefs } from './core/themeEngine.js';
 
 const moduleCache = new Map();
 const pendingLoads = new Map();
@@ -208,18 +207,20 @@ const ctx = {
   },
 };
 
+let themeEnginePromise = null;
 function applyTheme() {
-  const s = store.getState().settings || {};
-  const saved = readSavedThemePrefs();
-  const preset = saved.hasSavedPreset ? saved.preset : (s.themePreset || 'burgundy');
-  const customColor = saved.hasSavedCustom ? saved.customColor : (s.themeCustomColor || '#500719');
-  const motion3d = saved.hasSavedMotion ? saved.motion3d : (typeof s.motion3d === 'boolean' ? s.motion3d : true);
-  applyThemeAppearance({
-    themeMode: s.theme || 'light',
-    preset,
-    customColor,
-    motion3d,
-  });
+  // موتور تم (۱۵KB) تنبل بارگذاری می‌شود تا حجم شروع از سقف ۱۸۰KB بیرون نزند؛ ظاهر پیش‌فرض از CSS می‌آید.
+  themeEnginePromise = themeEnginePromise || import('./core/themeEngine.js');
+  themeEnginePromise
+    .then(({ applyThemeAppearance, readSavedThemePrefs }) => {
+      const s = store.getState().settings || {};
+      const saved = readSavedThemePrefs();
+      const preset = saved.hasSavedPreset ? saved.preset : (s.themePreset || 'burgundy');
+      const customColor = saved.hasSavedCustom ? saved.customColor : (s.themeCustomColor || '#500719');
+      const motion3d = saved.hasSavedMotion ? saved.motion3d : (typeof s.motion3d === 'boolean' ? s.motion3d : true);
+      applyThemeAppearance({ themeMode: s.theme || 'light', preset, customColor, motion3d });
+    })
+    .catch(() => {});
 }
 
 function applyShellPreferences() {
