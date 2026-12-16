@@ -277,13 +277,16 @@ function computeUrgentCountsFast(state) {
   if (crmMod?.buildAllCustomerProfiles && crmMod?.buildDailyCallQueue) {
     const profiles = crmMod.buildAllCustomerProfiles(state);
     const queueBuckets = crmMod.buildDailyCallQueue(profiles);
-    let queueCount = 0;
-    for (const list of Object.values(queueBuckets)) queueCount += list.length;
+    const queueCount =
+      (queueBuckets.birthday?.length || 0) +
+      (queueBuckets.reminder?.length || 0) +
+      (queueBuckets.pbx_missed?.length || 0) +
+      (queueBuckets.telefonchy_in?.length || 0);
     let bdays = 0;
     for (let i = 0; i < profiles.length; i += 1) {
       if (profiles[i].daysToBirthday !== null && profiles[i].daysToBirthday <= 3) bdays += 1;
     }
-    result = { activeCount, unshipped, queueCount, missed: missed + queueBuckets.pbx_missed.length, bdays };
+    result = { activeCount, unshipped, queueCount, missed: missed + (queueBuckets.pbx_missed?.length || 0), bdays };
   } else {
     let bdays = 0;
     if (!mc || mc.customersLoaded) {
@@ -462,9 +465,13 @@ async function refreshConnectionBadge() {
   const btn = document.getElementById('conn-status-btn');
   const dot = document.getElementById('conn-dot');
   const label = document.getElementById('conn-label');
-  if (!dot || !label) return;
+  const localBanner = document.getElementById('local-mode-banner');
   const state = store.getState();
   const isLocal = state.settings.backendMode !== 'rest';
+  if (localBanner) {
+    localBanner.hidden = !isLocal;
+  }
+  if (!dot || !label) return;
   const adapter = getActiveAdapter();
   const status = await adapter.healthCheck();
   const isAuthed = sessionStore.isAuthenticated();
