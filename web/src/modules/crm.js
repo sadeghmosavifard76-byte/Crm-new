@@ -59,6 +59,7 @@ import {
   renderLoadMoreFooter,
   bindProgressiveList,
 } from '../ui/lazyList.js';
+import { renderSectionAlertsHtml } from '../ui/sectionAlerts.js';
 
 const CRM_PAGE_SIZE = 50;
 let crmCardsSearchTimer = null;
@@ -357,7 +358,21 @@ function renderCallsDeskTab(state, queue) {
   const pagedCalls = state.calls.slice(0, crmUi.callsLimit);
   const viewMode = getSavedViewMode('crm', 'c');
 
+  const crmAlerts = [];
+  const qa = (key, level, text) => {
+    const n = (queue[key] || []).length;
+    if (n) crmAlerts.push({ level, text: `${faNumber(n)} ${text}`, attrs: `data-qbuck="${key}"` });
+  };
+  qa('pbx_missed', 'bad', 'تماس ورودی از دست رفته (بدون پاسخ‌گویی)');
+  qa('telefonchy_in', 'info', 'تماس ورودی از طریق تلفنچی بدون پیگیری');
+  qa('reminder', 'warn', 'پیگیری موعد امروز');
+  qa('birthday', 'warn', 'تولد مشتری در ۷ روز آینده');
+  qa('unshipped', 'warn', 'سفارش ارسال‌نشده بدون پیگیری');
+  qa('churn', 'warn', 'مشتری در خطر ریزش');
+  qa('retry', 'info', 'تماس بی‌پاسخ برای تماس مجدد');
+
   const html = `
+    ${renderSectionAlertsHtml(crmAlerts, 'هشدار ارتباط')}
     <section class="panel">
       <div class="panel-header">
         <h3>📋 صف تماس روزانه خودکار اپراتور (${faNumber(allRows.length)} مورد)</h3>
