@@ -38,10 +38,6 @@ export function clearCallAnalyticsCache() {
   CALL_ANALYTICS_CACHE.clear();
 }
 
-export function getCallAnalyticsCacheStats() {
-  return CALL_ANALYTICS_CACHE.stats();
-}
-
 const WEEKDAY_LABELS = Object.freeze([
   'شنبه',
   'یکشنبه',
