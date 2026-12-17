@@ -3498,7 +3498,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   const p = url.pathname;
-  if (p.startsWith('/api/') || p === '/sw.js') return;
+  if (p.startsWith('/api/') || p === '/sw.js' || p === '/version.json') return;
   if (p.startsWith('/vendor/')) {
     event.respondWith((async () => {
       const cache = await caches.open(VENDOR_CACHE);
@@ -3522,6 +3522,25 @@ self.addEventListener('fetch', (event) => {
   return body;
 }
 
+function serveVersionInfo(req, res) {
+  const files = [];
+  for (const d of SW_PRECACHE_DIRS) listSwFiles(path.join(WEB_ROOT, d), `/${d}`, files);
+  let builtAt = 0;
+  for (const f of files) {
+    try {
+      builtAt = Math.max(builtAt, fs.statSync(f.abs).mtimeMs);
+    } catch {
+      /* ignore */
+    }
+  }
+  const sw = buildServiceWorkerSource();
+  const build = (sw.match(/const BUILD = "([0-9a-f]+)"/) || [])[1] || '';
+  setCommonHeaders(req, res);
+  const body = Buffer.from(JSON.stringify({ build, builtAt: Math.round(builtAt) }), 'utf8');
+  res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Length': body.length });
+  res.end(req.method === 'HEAD' ? undefined : body);
+}
+
 function serveServiceWorker(req, res) {
   setCommonHeaders(req, res);
   const body = Buffer.from(buildServiceWorkerSource(), 'utf8');
@@ -3541,6 +3560,8 @@ const server = http.createServer(async (req, res) => {
       await handleApi(req, res, url.pathname);
     } else if (url.pathname.startsWith('/api/')) {
       sendJson(req, res, 404, { error: 'مسیر API یافت نشد.' });
+    } else if (url.pathname === '/version.json' && (req.method === 'GET' || req.method === 'HEAD')) {
+      serveVersionInfo(req, res);
     } else if (url.pathname === '/sw.js' && (req.method === 'GET' || req.method === 'HEAD')) {
       serveServiceWorker(req, res);
     } else {
