@@ -253,6 +253,14 @@ test(
 
         for (const w of [390, 412, 360]) {
           await page.setViewportSize({ width: w, height: 780 });
+          // نوار پایین بعد از resize با تأخیر بازسازی می‌شود؛ تا پایدار شدن صبر کن
+          await page
+            .waitForFunction(
+              (limit) => document.querySelectorAll('#bottom-nav .bnav-item').length <= limit,
+              w <= 360 ? 5 : 6,
+              { timeout: 3000 }
+            )
+            .catch(() => {});
           const hdrCheck = await page.evaluate(() => {
             const topbar = document.querySelector('header.topbar');
             const btns = Array.from(document.querySelectorAll('.topbar-end > button, .topbar-end .user-menu-btn')).filter((el) => {
