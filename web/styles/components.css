@@ -686,22 +686,34 @@ button.kpi-card:hover {
 }
 .prof-header-actions {
   display: flex;
-  align-items: center;
+  align-items: stretch;
   gap: 6px;
   flex-wrap: wrap;
 }
 .prof-header-actions .btn {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 1 auto;
   background: rgba(255, 252, 248, 0.13);
   border-color: rgba(255, 252, 248, 0.28);
   color: var(--warm-white);
+  white-space: normal;
+  text-align: center;
 }
 .prof-header-actions .btn:hover {
   background: rgba(255, 252, 248, 0.22);
 }
+.prof-header-actions .btn-primary {
+  background: linear-gradient(135deg, var(--wine), var(--leather-red));
+  border-color: rgba(255, 252, 248, 0.36);
+  color: var(--warm-white);
+}
 .prof-header-actions .btn-gold {
   background: var(--gold);
   border-color: var(--gold);
-  color: var(--burgundy);
+  color: var(--ink-on-gold, var(--burgundy));
 }
 .prof-glance-grid {
   display: grid;
@@ -4763,6 +4775,9 @@ button.kpi-card:hover {
 
 /* Customer Profile Clean Header & Fixed Corner Close */
 .prof-header-clean {
+  position: relative;
+  z-index: 5;
+  overflow: visible;
   flex-direction: column;
   align-items: stretch;
   gap: 10px;
@@ -4795,38 +4810,43 @@ button.kpi-card:hover {
 .prof-close-corner {
   flex: none;
   align-self: flex-start;
-  width: 38px;
-  height: 38px;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
   border-radius: 10px;
 }
 
 .prof-actions-two-plus {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
-  gap: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
   width: 100%;
   align-items: stretch;
 }
 
 .prof-primary-act {
-  min-height: 42px;
-  font-size: 0.9rem;
+  min-height: 44px;
+  font-size: 0.88rem;
   font-weight: 800;
   justify-content: center;
+  flex: 1 1 calc(50% - 6px);
 }
 
 .prof-more-menu {
   position: relative;
+  z-index: 60;
+  flex: 0 0 auto;
 }
 
 .prof-more-menu > summary {
   list-style: none;
-  min-height: 42px;
+  min-height: 44px;
   padding: 0 12px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 0.88rem;
+  font-size: 0.86rem;
   font-weight: 700;
   cursor: pointer;
 }
@@ -4839,8 +4859,11 @@ button.kpi-card:hover {
   position: absolute;
   top: calc(100% + 6px);
   left: 0;
-  z-index: 30;
-  min-width: 175px;
+  right: auto;
+  z-index: 120;
+  width: min(220px, calc(100vw - 40px));
+  max-width: calc(100vw - 40px);
+  box-sizing: border-box;
   padding: 8px;
   border-radius: var(--radius-md);
   background: var(--surface-elevated);
@@ -4853,6 +4876,7 @@ button.kpi-card:hover {
 
 .prof-more-popover .btn {
   width: 100%;
+  min-height: 44px;
   justify-content: flex-start;
   color: var(--ink);
   background: var(--surface-tint);
@@ -4861,7 +4885,7 @@ button.kpi-card:hover {
 
 .prof-more-popover .btn-gold {
   background: var(--gold);
-  color: var(--burgundy);
+  color: var(--ink-on-gold, var(--burgundy));
   border-color: var(--gold);
 }
 
@@ -10439,5 +10463,248 @@ html[dir="rtl"] .op-kebab-panel {
   justify-content: center;
 }
 
+/* ==========================================================================
+   تنظیمات یکپارچه ظاهر (رنگ تم | انیمیشن | نوشته‌ها | ویجت شناور)
+   ========================================================================== */
+.appear-acc-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
 
+.appear-acc-item {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-tint);
+  overflow: hidden;
+  min-width: 0;
+}
 
+.appear-acc-item[open] {
+  border-color: var(--border-strong);
+  background: var(--surface-elevated);
+}
+
+.appear-acc-head {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 48px;
+  padding: 10px 12px;
+  cursor: pointer;
+  user-select: none;
+  font-weight: 700;
+  color: var(--ink);
+  flex-wrap: wrap;
+}
+
+.appear-acc-head::-webkit-details-marker {
+  display: none;
+}
+
+.appear-acc-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow-wrap: anywhere;
+}
+
+.appear-acc-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  max-width: 100%;
+}
+
+.appear-acc-item[open] .tool-acc-chev {
+  transform: rotate(180deg);
+}
+
+.appear-acc-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  border-top: 1px solid var(--border);
+  min-width: 0;
+}
+
+.typo-controls-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.typo-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.typo-opt-grid {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.typo-fs-grid {
+  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+}
+
+.typo-fw-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.typo-opt-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 44px;
+  padding: 8px 6px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-align: center;
+  overflow-wrap: anywhere;
+  transition: border-color var(--dur-fast) ease, background var(--dur-fast) ease, color var(--dur-fast) ease;
+}
+
+.typo-opt-btn:hover {
+  border-color: var(--gold);
+  background: var(--gold-soft);
+}
+
+.typo-opt-btn.is-active {
+  background: linear-gradient(135deg, var(--burgundy), var(--wine));
+  border-color: var(--gold);
+  color: var(--warm-white);
+}
+
+.typo-opt-sub {
+  font-size: 0.72rem;
+  opacity: 0.8;
+}
+
+.typo-color-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+  gap: 8px;
+  min-width: 0;
+}
+
+.typo-color-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.84rem;
+  font-weight: 600;
+  text-align: right;
+  min-width: 0;
+}
+
+.typo-color-btn:hover {
+  border-color: var(--gold);
+  background: var(--gold-soft);
+}
+
+.typo-color-btn.is-active {
+  border-color: var(--gold);
+  border-width: 2px;
+  background: var(--gold-soft);
+  color: var(--ink);
+}
+
+.typo-color-lbl {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.typo-swatch {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  flex: 0 0 22px;
+  border: 1.5px solid var(--border-strong);
+}
+
+.typo-swatch[data-tc-swatch="default"] { background: linear-gradient(135deg, #2a0d14 50%, #faf3eb 50%); }
+.typo-swatch[data-tc-swatch="darker"] { background: #140609; }
+.typo-swatch[data-tc-swatch="muted"] { background: #4d383d; }
+.typo-swatch[data-tc-swatch="burgundy"] { background: #6b0d24; }
+.typo-swatch[data-tc-swatch="brown"] { background: #4a2915; }
+.typo-swatch[data-tc-swatch="slate"] { background: #2f3742; }
+
+[data-theme="dark"] .typo-swatch[data-tc-swatch="darker"] { background: #ffffff; }
+[data-theme="dark"] .typo-swatch[data-tc-swatch="muted"] { background: #dfd1d5; }
+[data-theme="dark"] .typo-swatch[data-tc-swatch="burgundy"] { background: #f5b8c7; }
+[data-theme="dark"] .typo-swatch[data-tc-swatch="brown"] { background: #ecd0b2; }
+[data-theme="dark"] .typo-swatch[data-tc-swatch="slate"] { background: #cfd6e0; }
+
+.typo-preview-box {
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  border: 1px dashed var(--border-strong);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.typo-preview-sample {
+  color: var(--ink);
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.typo-preview-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.typo-reset-row {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.typo-reset-row .btn {
+  min-height: 44px;
+}
+
+/* ایمنی بیشتر در برابر بریدگی در سایزهای بزرگ */
+.btn,
+.pill,
+.settings-hub-chip,
+.tool-status {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 420px) {
+  .typo-fs-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .typo-color-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

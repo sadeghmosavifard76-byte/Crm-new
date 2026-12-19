@@ -12,6 +12,7 @@
 import { esc, cleanText, uid, hasPermission } from '../core/security.js';
 import {
   faNumber,
+  formatCodeFa,
   formatToman,
   normalizePersian,
   toLatinDigits,
@@ -262,7 +263,7 @@ function renderCustomerCardHtml(p, opts = {}) {
     classes: 'clickable-card',
     attrs: `data-open-profile="${esc(p.phone)}"`,
     leadingHtml: `<div class="avatar-badge ${isVip ? 'vip' : ''}">${esc((p.name || 'م').trim().charAt(0) || 'م')}${isVip ? '<span class="avatar-crown" title="مشتری ویژه">👑</span>' : ''}</div>`,
-    codeHtml: `<span class="u-code-pill">#${faNumber(p.code)}</span>`,
+    codeHtml: `<span class="u-code-pill">#${formatCodeFa(p.code)}</span>`,
     titleHtml: esc(p.name),
     badgeHtml: renderTierBadgeButton(p.tierInfo || { orderCount: p.orderCount, totalAmount: p.netSales }, { compact: true, showPoints: true, customerName: p.name }),
     statusHtml: remBadge || (p.isBuyer ? `<span class="pill pill-ok">${faNumber(p.orderCount)} سفارش</span>` : '<span class="pill pill-muted">مخاطب</span>'),
@@ -282,7 +283,7 @@ function renderCustomerTableRowHtml(p) {
   return `<tr class="clickable-row" data-open-profile="${esc(p.phone)}">
     <td>
       <div class="toolbar gap-xs">
-        <strong class="u-code-pill">#${faNumber(p.code)}</strong>
+        <strong class="u-code-pill">#${formatCodeFa(p.code)}</strong>
         <strong>${esc(p.name)}</strong>
       </div>
       <div class="small muted show-sm-only ltr">${esc(p.displayPhone)}${p.city ? ` · ${esc(p.city)}` : ''}</div>

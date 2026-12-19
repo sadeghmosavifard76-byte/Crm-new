@@ -10,6 +10,7 @@
 import { esc, cleanText, uid } from '../core/security.js';
 import {
   faNumber,
+  formatCodeFa,
   formatToman,
   displayJalali,
   toJalaliISO,
@@ -81,10 +82,10 @@ export function buildOrderStatusPresetText(profile) {
   const code = latest.stableCode || latest.code || '';
   const barcode = latest.parcel?.barcode || latest.barcode || '';
   if (barcode) {
-    return `سلام ${name} عزیز 🌹\nسفارش #${faNumber(code)} (${latest.product || 'محصول چرم'}) ارسال شد.\nکد رهگیری مرسوله: ${barcode}\nسپاس از خرید شما از امپراطور چرم`;
+    return `سلام ${name} عزیز 🌹\nسفارش #${formatCodeFa(code)} (${latest.product || 'محصول چرم'}) ارسال شد.\nکد رهگیری مرسوله: ${barcode}\nسپاس از خرید شما از امپراطور چرم`;
   }
   const statusLabel = formatShipStatusLabel(latest);
-  return `سلام ${name} عزیز 🌹\nسفارش #${faNumber(code)} (${latest.product || 'محصول چرم'}) در وضعیت «${statusLabel}» قرار دارد و پس از آماده شدن ارسال اطلاع‌رسانی می‌کنیم.`;
+  return `سلام ${name} عزیز 🌹\nسفارش #${formatCodeFa(code)} (${latest.product || 'محصول چرم'}) در وضعیت «${statusLabel}» قرار دارد و پس از آماده شدن ارسال اطلاع‌رسانی می‌کنیم.`;
 }
 
 export function openOrderStatusMessage(ctx, profile) {
@@ -379,7 +380,7 @@ export function renderOperatorCardHtml(itemOrProfile, opts = {}) {
           : 'is-info';
 
   const latestOrderText = latestOrder
-    ? `#${faNumber(latestOrder.stableCode)} ${latestOrder.product || ''} (${shipText})`
+    ? `#${formatCodeFa(latestOrder.stableCode)} ${latestOrder.product || ''} (${shipText})`
     : 'بدون سفارش';
   const line3Text = lastCall
     ? `آخرین سفارش: ${latestOrderText} · آخرین تماس: ${lastCallText}`

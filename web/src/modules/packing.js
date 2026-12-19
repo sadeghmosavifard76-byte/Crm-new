@@ -10,7 +10,7 @@
  */
 
 import { esc, can } from '../core/security.js';
-import { faNumber, displayJalali, normalizePersian, toJalaliISO } from '../core/jalali.js';
+import { faNumber, formatCodeFa, displayJalali, normalizePersian, toJalaliISO } from '../core/jalali.js';
 import { ordersMetaRepo, computeOrderDelayDays } from '../core/ordersEngine.js';
 import { crmRepo } from '../core/crmEngine.js';
 import { accRepo } from '../core/accountingEngine.js';
@@ -61,7 +61,7 @@ function openAssignScannedBarcodeModal(ctx, scannedCode, candidates) {
                 <div class="order-card">
                   <div class="order-card-top">
                     <div>
-                      <strong>#${faNumber(o.oc || o.code)} · ${esc(o.customerName)}</strong>
+                      <strong>#${formatCodeFa(o.oc || o.code)} · ${esc(o.customerName)}</strong>
                       <div class="small muted">${esc(o.product)} · ${esc(o.city || '—')} · ${displayJalali(o.date)}</div>
                     </div>
                     <button type="button" class="btn btn-sm btn-primary" data-assign-ord="${esc(o.id)}">✓ ثبت روی این سفارش</button>
@@ -314,8 +314,8 @@ export function renderPackingView(root, ctx) {
                         return renderEntityCard({
                           tone: o.packed ? 'ok' : pay.hasRemaining ? 'bad' : 'warn',
                           classes: o.packed ? 'is-flagged' : '',
-                          leadingHtml: `<label class="pk-done-chk"><input type="checkbox" data-pk="${esc(o.id)}" ${o.packed ? 'checked' : ''} ${canPack ? '' : 'disabled'} aria-label="تیک بسته شد سفارش ${faNumber(o.oc || o.code)}" /><span>بسته شد</span></label>`,
-                          codeHtml: `<span class="u-code-pill">#${faNumber(o.oc || o.code)}</span>`,
+                          leadingHtml: `<label class="pk-done-chk"><input type="checkbox" data-pk="${esc(o.id)}" ${o.packed ? 'checked' : ''} ${canPack ? '' : 'disabled'} aria-label="تیک بسته شد سفارش ${formatCodeFa(o.oc || o.code)}" /><span>بسته شد</span></label>`,
+                          codeHtml: `<span class="u-code-pill">#${formatCodeFa(o.oc || o.code)}</span>`,
                           titleHtml: esc(o.customerName),
                           statusHtml: `<span class="pill ${o.packed ? 'pill-ok' : o.status === 'packing' ? 'pill-info' : 'pill-warn'}">${o.packed ? 'آماده ارسال ✔' : o.status === 'packing' ? 'در حال بسته‌بندی' : 'در انتظار آماده‌سازی'}</span>`,
                           metaItems: [
@@ -361,7 +361,7 @@ export function renderPackingView(root, ctx) {
                             return `<tr>
                               <td><input type="checkbox" data-pk="${esc(o.id)}" ${o.packed ? 'checked' : ''} ${canPack ? '' : 'disabled'} aria-label="بسته‌بندی" /></td>
                               <td>
-                                <strong class="u-code-pill">#${faNumber(o.oc || o.code)}</strong>
+                                <strong class="u-code-pill">#${formatCodeFa(o.oc || o.code)}</strong>
                                 <strong>${esc(o.customerName)}</strong>
                                 <div class="small muted show-sm-only">${esc(o.product)} · ${esc(o.detectedCity)}</div>
                               </td>
@@ -436,7 +436,7 @@ export function renderPackingView(root, ctx) {
             String(o.parcel?.barcode || o.barcode || '') === cleanCode
         );
         if (matched) {
-          showToast(`سفارش #${faNumber(matched.oc || matched.code)} (${matched.customerName}) پیدا شد ✔`, 'ok');
+          showToast(`سفارش #${formatCodeFa(matched.oc || matched.code)} (${matched.customerName}) پیدا شد ✔`, 'ok');
           ctx.actions.openOrderDetail(matched.id);
         } else {
           openAssignScannedBarcodeModal(ctx, cleanCode, allUnshipped);

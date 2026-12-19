@@ -6,7 +6,7 @@
  */
 
 import { esc, hasPermission } from '../core/security.js';
-import { faNumber, normalizePersian } from '../core/jalali.js';
+import { faNumber, formatCodeFa, normalizePersian } from '../core/jalali.js';
 import {
   crmRepo,
   buildAllCustomerProfiles,
@@ -153,7 +153,7 @@ function renderQueueTableRowHtml(row, { canCreateCall = true, canMessage = true,
     ${
       canCus
         ? `<td class="col-hide-sm small">
-            ${p?.orders?.[0] ? `#${faNumber(p.orders[0].stableCode)} ${esc(p.orders[0].product)}` : '—'}
+            ${p?.orders?.[0] ? `#${formatCodeFa(p.orders[0].stableCode)} ${esc(p.orders[0].product)}` : '—'}
           </td>`
         : ''
     }

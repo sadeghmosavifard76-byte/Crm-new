@@ -354,6 +354,7 @@ test(
       assert.equal(navyCheck.burgundyVar, '#0f2342');
       assert.equal(navyCheck.metaColor, '#0f2342');
 
+      await page.click('[data-appear-sec="motion"] > summary');
       await page.click('#appearance-motion-3d');
       assert.equal(await page.evaluate(() => document.documentElement.dataset.motion3d), 'off');
       await page.click('#appearance-modal-done');

@@ -10,6 +10,7 @@
 import { esc, cleanText, uid, safeUrl, hasPermission } from '../core/security.js';
 import {
   faNumber,
+  formatCodeFa,
   formatToman,
   normalizePersian,
   toJalaliISO,
@@ -319,7 +320,7 @@ export function renderCrmCardHtml(p, opts = {}) {
     tone: p.hasNoAnswerNote ? 'bad' : p.totalRemaining > 0 ? 'warn' : p.isBuyer ? 'ok' : 'info',
     classes: 'clickable-card',
     attrs: `data-open-profile="${esc(p.phone)}"`,
-    codeHtml: `<span class="u-code-pill">#${faNumber(p.code)}</span>`,
+    codeHtml: `<span class="u-code-pill">#${formatCodeFa(p.code)}</span>`,
     titleHtml: esc(p.name),
     statusHtml: p.hasNoAnswerNote
       ? '<span class="pill pill-bad">جواب نداده</span>'
@@ -349,7 +350,7 @@ export function renderCrmCardHtml(p, opts = {}) {
 export function renderCrmTableRowHtml(p) {
   return `<tr class="clickable-row" data-open-profile="${esc(p.phone)}">
     <td>
-      <strong class="u-code-pill">#${faNumber(p.code)}</strong>
+      <strong class="u-code-pill">#${formatCodeFa(p.code)}</strong>
       <strong>${esc(p.name)}</strong>
       <div class="small muted ltr">${esc(p.displayPhone)} · ${esc(p.city || '—')}</div>
     </td>
@@ -1080,7 +1081,7 @@ export function openCallFormModal(ctx, preset = {}) {
         histBox.innerHTML = renderCallerPreviewCardHtml(found, { compact: true });
         bindCallerPreviewEvents(histBox, ctx);
         ordSel.innerHTML = `<option value="">— انتخاب سفارش —</option>${found.orders
-          .map((o) => `<option value="${esc(o.id)}">#${faNumber(o.stableCode)} · ${esc(o.product)} (${displayJalali(o.date)})</option>`)
+          .map((o) => `<option value="${esc(o.id)}">#${formatCodeFa(o.stableCode)} · ${esc(o.product)} (${displayJalali(o.date)})</option>`)
           .join('')}`;
         for (const f of TASTE_FIELDS) {
           const inp = body.querySelector(`#cf2-t-${f.key}`);

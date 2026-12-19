@@ -29,6 +29,7 @@ import {
 const openToolCards = new Set();
 let activeToolsGroup = '';
 let pendingScrollCard = '';
+let pendingAppearanceSection = 'theme';
 
 function validateMemberName(raw) {
   const trimmed = cleanText(String(raw ?? '').replace(/\s+/g, ' '), 60);
@@ -41,7 +42,12 @@ function validateMemberName(raw) {
 
 export function openToolsCard(cardKey) {
   if (!cardKey) return;
-  const mapped = cardKey === 'connections' ? 'carriers' : cardKey;
+  if (cardKey === 'widget') {
+    pendingAppearanceSection = 'widget';
+  } else if (cardKey === 'appearance') {
+    pendingAppearanceSection = 'theme';
+  }
+  const mapped = cardKey === 'connections' ? 'carriers' : (cardKey === 'widget' ? 'appearance' : cardKey);
   activeToolsGroup = resolveSettingsGroupForCard(mapped) || '';
   openToolCards.clear();
   openToolCards.add(mapped);
@@ -921,7 +927,7 @@ export async function renderToolsView(root, ctx) {
               <summary class="tool-acc-head">
                 <span class="tool-acc-title">
                   <span class="tool-acc-icon" aria-hidden="true">🎨</span>
-                  <span>ظاهر، رنگ تم و انیمیشن سه‌بعدی</span>
+                  <span>ظاهر</span>
                   <span class="settings-scope-badge is-personal">فقط برای حساب شما</span>
                 </span>
                 <span class="tool-acc-end">
@@ -930,7 +936,7 @@ export async function renderToolsView(root, ctx) {
                 </span>
               </summary>
               <div class="tool-acc-body" id="tools-appearance-body">
-                ${buildAppearanceMarkup(state.settings)}
+                ${buildAppearanceMarkup(state.settings, { includeWidget: true, dialEnabled: state.settings?.dial?.enabled !== false, openSection: pendingAppearanceSection })}
               </div>
             </details>
 
@@ -1219,9 +1225,9 @@ export async function renderToolsView(root, ctx) {
         </div>
       </details>` : ''}
 
-      ${showGrp('appearance') ? secHead('🎨', 'ظاهر و ویجت شناور') : ''}
+      ${showGrp('appearance') ? secHead('🎨', 'ظاهر') : ''}
 
-      <!-- ظاهر، رنگ تم و انیمیشن سه‌بعدی -->
+      <!-- ظاهر یکپارچه: رنگ تم، انیمیشن، نوشته‌ها و ویجت شناور -->
       ${showGrp('appearance') ? (() => {
         const savedTheme = readSavedThemePrefs();
         const curPresetId = state.settings?.themePreset || savedTheme.preset || 'burgundy';
@@ -1230,11 +1236,11 @@ export async function renderToolsView(root, ctx) {
             ? 'رنگ دلخواه'
             : THEME_PRESETS[curPresetId]?.label || 'زرشکی امپراطور';
         return `
-      <details class="tool-acc" data-tool-card="appearance" ${isOpen('appearance') ? 'open' : ''}>
+      <details class="tool-acc" data-tool-card="appearance" open>
         <summary class="tool-acc-head">
           <span class="tool-acc-title">
             <span class="tool-acc-icon" aria-hidden="true">🎨</span>
-            <span>ظاهر، رنگ تم و انیمیشن سه‌بعدی</span>
+            <span>ظاهر</span>
             <span class="settings-scope-badge is-personal">فقط برای حساب شما</span>
           </span>
           <span class="tool-acc-end">
@@ -1243,24 +1249,7 @@ export async function renderToolsView(root, ctx) {
           </span>
         </summary>
         <div class="tool-acc-body" id="tools-appearance-body">
-          ${buildAppearanceMarkup(state.settings)}
-        </div>
-      </details>
-      <details class="tool-acc" data-tool-card="widget" ${isOpen('widget') ? 'open' : ''}>
-        <summary class="tool-acc-head">
-          <span class="tool-acc-title">
-            <span class="tool-acc-icon" aria-hidden="true">✨</span>
-            <span>ویجت شناور</span>
-            <span class="settings-scope-badge is-personal">فقط برای حساب شما</span>
-          </span>
-          <span class="tool-acc-end">
-            <span class="tool-status">${dial.enabled !== false ? 'فعال' : 'خاموش'}</span>
-            <span class="tool-acc-chev" aria-hidden="true">▾</span>
-          </span>
-        </summary>
-        <div class="tool-acc-body">
-          <p class="small muted">میانبرها، جایگاه و ظاهر دکمه‌ی شناور سریع خود را شخصی‌سازی کنید.</p>
-          <button type="button" class="btn btn-gold btn-lg-eq" id="open-widget-settings-btn-tab">✨ تنظیمات ویجت من</button>
+          ${buildAppearanceMarkup(state.settings, { includeWidget: true, dialEnabled: dial.enabled !== false, openSection: pendingAppearanceSection })}
         </div>
       </details>`;
       })() : ''}
@@ -1549,9 +1538,6 @@ export async function renderToolsView(root, ctx) {
   root.querySelector('#tools-go-data-migration')?.addEventListener('click', () => ctx.actions.openDataBackupSection('migration'));
   root.querySelector('#tools-go-data-advanced')?.addEventListener('click', () => ctx.actions.openDataBackupSection('advanced'));
   root.querySelector('#tools-telefonchy-btn')?.addEventListener('click', () => ctx.actions.openTelefonchySettings?.());
-  root.querySelector('#open-widget-settings-btn-tab')?.addEventListener('click', () => {
-    ctx.actions.openWidgetSettings?.();
-  });
 
   // حفظ وضعیت باز/بسته کارت‌ها حین کار کاربر
   root.querySelectorAll('details[data-tool-card]').forEach((det) => {

@@ -9,7 +9,7 @@
  */
 
 import { esc, safeUrl, uid, can } from '../core/security.js';
-import { faNumber, normalizePersian, displayJalali, toJalaliISO } from '../core/jalali.js';
+import { faNumber, formatCodeFa, normalizePersian, displayJalali, toJalaliISO } from '../core/jalali.js';
 import { ordersMetaRepo, matchAll, applyMatch } from '../core/ordersEngine.js';
 import { parsePostalReceiptText } from '../services/importExport.js';
 import { extractReceiptFromFile, openPostalPrintModal } from '../services/pdfReceiptService.js';
@@ -586,7 +586,7 @@ export function openReceiptImportModal(ctx) {
                   ${orders
                     .map(
                       (o) => `<option value="${esc(o.id)}" ${r.matchedOrderId === o.id ? 'selected' : ''}>
-                        #${faNumber(ordersMetaRepo.getOrderCode(o) || o.code)} · ${esc(o.customerName)} (${esc(o.city)})
+                        #${formatCodeFa(ordersMetaRepo.getOrderCode(o) || o.code)} · ${esc(o.customerName)} (${esc(o.city)})
                       </option>`
                     )
                     .join('')}
@@ -640,7 +640,7 @@ export function openReceiptImportModal(ctx) {
                       ${orders
                         .map(
                           (o) => `<option value="${esc(o.id)}" ${r.matchedOrderId === o.id ? 'selected' : ''}>
-                            #${faNumber(ordersMetaRepo.getOrderCode(o) || o.code)} · ${esc(o.customerName)} (${esc(o.city)})
+                            #${formatCodeFa(ordersMetaRepo.getOrderCode(o) || o.code)} · ${esc(o.customerName)} (${esc(o.city)})
                           </option>`
                         )
                         .join('')}

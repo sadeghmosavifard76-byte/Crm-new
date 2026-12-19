@@ -256,7 +256,13 @@ const ctx = {
 };
 
 let themeEnginePromise = null;
+let typoPrefsPromise = null;
+function syncTypography() {
+  typoPrefsPromise = typoPrefsPromise || import('./services/typographyPrefs.js');
+  typoPrefsPromise.then((m) => m.syncTypographyForCurrentAccount()).catch(() => {});
+}
 function applyTheme() {
+  syncTypography();
   // موتور تم (۱۵KB) تنبل بارگذاری می‌شود تا حجم شروع از سقف ۱۸۰KB بیرون نزند؛ ظاهر پیش‌فرض از CSS می‌آید.
   themeEnginePromise = themeEnginePromise || import('./core/themeEngine.js');
   themeEnginePromise
@@ -1017,6 +1023,7 @@ async function bootstrap() {
 
   let reloginInProgress = false;
   sessionStore.onExpired((reason) => {
+    syncTypography();
     refreshConnectionBadge();
     showToast(
       reason === 'unauthorized'
@@ -1056,6 +1063,7 @@ async function bootstrap() {
           if (!activated && reachable && !sessionStore.isAuthenticated()) {
             dismissBrandSplash();
             await loginMod.requireLogin();
+            syncTypography();
             refreshConnectionBadge();
             renderCurrentView();
             return;
