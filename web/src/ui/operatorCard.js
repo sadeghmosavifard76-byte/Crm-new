@@ -34,6 +34,7 @@ import { ORDER_STATUSES } from '../core/store.js';
 import { renderTierBadgeButton } from '../core/tiers.js';
 import { openDialog, showToast } from './feedback.js';
 import { contactActionsHtml } from './contactActions.js';
+import { renderDetailsSummaryHtml } from './listCards.js';
 
 export const QUICK_OUTCOMES = Object.freeze([
   { key: 'answered', label: '✓ پاسخ داد', result: 'پاسخ داده شد', missed: false, followUpDone: true, cls: 'is-ok' },
@@ -134,16 +135,16 @@ export function openPromiseModal(ctx, { phone, name = '', channel = 'phone', onS
           <div class="field">
             <label for="prm-type">نوع وعده</label>
             <select class="select" id="prm-type">
-              ${Object.entries(PROMISE_TYPES)
-                .map(([k, lbl]) => `<option value="${esc(k)}">${esc(lbl)}</option>`)
+              ${PROMISE_TYPES
+                .map((item) => `<option value="${esc(item.key)}">${esc(item.label)}</option>`)
                 .join('')}
             </select>
           </div>
           <div class="field">
             <label for="prm-channel">کانال پیگیری</label>
             <select class="select" id="prm-channel">
-              ${Object.entries(PROMISE_CHANNELS)
-                .map(([k, lbl]) => `<option value="${esc(k)}" ${k === channel ? 'selected' : ''}>${esc(lbl)}</option>`)
+              ${PROMISE_CHANNELS
+                .map((item) => `<option value="${esc(item.key)}" ${item.key === channel ? 'selected' : ''}>${esc(item.label)}</option>`)
                 .join('')}
             </select>
           </div>
@@ -294,8 +295,10 @@ export function renderOpenPromisesHtml(promises = [], { canManage = true, nowMs 
           const overdue = isPromiseOverdue(pr, nowMs);
           const todayDue = !overdue && isPromiseDueToday(pr, nowMs);
           const cls = overdue ? 'promise-card promise-overdue' : todayDue ? 'promise-card promise-today' : 'promise-card';
-          const chLabel = PROMISE_CHANNELS[pr.channel] || pr.channel || 'تلفن';
-          const typeLabel = PROMISE_TYPES[pr.type] || 'وعده';
+          const chMeta = PROMISE_CHANNELS.find((c) => c.key === pr.channel);
+          const typeMeta = PROMISE_TYPES.find((t) => t.key === pr.type);
+          const chLabel = chMeta?.label || pr.channel || 'تلفن';
+          const typeLabel = typeMeta?.label || 'وعده';
           return `
             <div class="${cls}" data-promise-id="${esc(pr.id)}">
               <div class="toolbar justify-between gap-xs">
@@ -346,6 +349,7 @@ export function renderOperatorCardHtml(itemOrProfile, opts = {}) {
   const canMessage = opts.canMessage !== false;
   const hideProfileBtn = Boolean(opts.hideProfileBtn);
   const compactMode = Boolean(opts.compactMode);
+  const openDetails = Boolean(opts.openDetails);
 
   const latestOrder = p?.orders?.[0] || null;
   const shipText = formatShipStatusLabel(latestOrder);
@@ -434,8 +438,8 @@ export function renderOperatorCardHtml(itemOrProfile, opts = {}) {
 
       ${
         hasExpandableDetails
-          ? `<details class="op-details-acc">
-              <summary class="op-details-sum">جزئیات ▾</summary>
+          ? `<details class="op-details-acc"${openDetails ? ' open' : ''}>
+              ${renderDetailsSummaryHtml('نمایش جزئیات ▾', 'بستن جزئیات ▴')}
               <div class="op-details-body">
                 ${primary?.text ? `<div class="op-reason-line small">${esc(primary.text)}</div>` : ''}
                 <div class="op-line-3 small muted">${esc(line3Text)}</div>
@@ -538,4 +542,35 @@ export function bindOperatorCardEvents(container, ctx, { profilesByPhone = new M
       }
     }
   });
+
+  // هم‌زمان فقط یک منوی ⋮ باز باشد تا روی کارت‌های دیگر نیفتد
+  container.addEventListener(
+    'toggle',
+    (e) => {
+      const target = e.target;
+      if (!(target instanceof Element) || !target.matches('details.op-card-kebab') || !target.open) return;
+      container.querySelectorAll('details.op-card-kebab[open]').forEach((el) => {
+        if (el !== target) el.open = false;
+      });
+    },
+    true
+  );
+
+  if (typeof document !== 'undefined' && !document.documentElement.dataset.opKebabGlobalBound) {
+    document.documentElement.dataset.opKebabGlobalBound = '1';
+    document.addEventListener('click', (e) => {
+      const openKebabs = document.querySelectorAll('details.op-card-kebab[open]');
+      if (!openKebabs.length) return;
+      const target = e.target instanceof Element ? e.target : null;
+      openKebabs.forEach((el) => {
+        if (!target || !el.contains(target)) el.open = false;
+      });
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      document.querySelectorAll('details.op-card-kebab[open]').forEach((el) => {
+        el.open = false;
+      });
+    });
+  }
 }

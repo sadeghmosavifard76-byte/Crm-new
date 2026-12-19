@@ -46,6 +46,9 @@ import {
   renderViewToggleHtml,
   bindViewToggleEvents,
   renderEntityCard,
+  renderDetailsSummaryHtml,
+  renderBulkDetailsBarHtml,
+  bindBulkDetailsBarEvents,
 } from '../ui/listCards.js';
 import {
   findProfilesByPhoneOrQuery,
@@ -62,6 +65,7 @@ import { bindTelefonchyTabEvents, TELEFONCHY_PAGE_SIZE } from './crmTelefonchyTa
 
 export const CRM_PAGE_SIZE = 40;
 let crmCardsSearchTimer = null;
+let crmCardsDetailsOpen = false;
 
 export const crmUi = {
   subTab: 'calls', // 'calls' | 'telefonchy' | 'tastes' | 'cards' | 'stats' | 'sales_impact' | 'import' | 'club' | 'birthdays' | 'notes'
@@ -308,8 +312,9 @@ export function renderTastesTab(profiles, tasteStats) {
   return { html, tasteItems: matching, tasteShown: pagedTastes.length };
 }
 
-export function renderCrmCardHtml(p) {
+export function renderCrmCardHtml(p, opts = {}) {
   const hasDetails = Boolean(p.taste.budget || p.feedback || p.expertNotes[0]);
+  const openDetails = Boolean(opts.openDetails);
   return renderEntityCard({
     tone: p.hasNoAnswerNote ? 'bad' : p.totalRemaining > 0 ? 'warn' : p.isBuyer ? 'ok' : 'info',
     classes: 'clickable-card',
@@ -329,8 +334,8 @@ export function renderCrmCardHtml(p) {
       ? `<span>❤️ ${esc(p.taste.favProduct)}${p.taste.color ? ` (${esc(p.taste.color)})` : ''}</span>`
       : '',
     bodyHtml: hasDetails
-      ? `<details class="op-details-acc">
-          <summary class="op-details-sum">جزئیات ▾</summary>
+      ? `<details class="op-details-acc"${openDetails ? ' open' : ''}>
+          ${renderDetailsSummaryHtml('نمایش جزئیات ▾', 'بستن جزئیات ▴')}
           <div class="op-details-body small">
             ${p.taste.budget ? `<div>💰 بودجه: ${esc(p.taste.budget)}</div>` : ''}
             ${p.feedback ? `<div>💬 نظر: ${esc(p.feedback)}</div>` : ''}
@@ -465,8 +470,9 @@ export function renderCrmCardsTab(profiles, role) {
       ${
         pagedCards.length
           ? viewMode === 'c'
-            ? `<div class="u-card-grid" id="crm-cards-container">
-                ${pagedCards.map(renderCrmCardHtml).join('')}
+            ? `${renderBulkDetailsBarHtml('crm-cards', { label: 'جزئیات زیر کارت‌ها', allOpen: crmCardsDetailsOpen })}
+              <div class="u-card-grid" id="crm-cards-container">
+                ${pagedCards.map((p) => renderCrmCardHtml(p, { openDetails: crmCardsDetailsOpen })).join('')}
               </div>`
             : `<div class="table-wrap">
                 <table class="data-table u-list-table">
@@ -698,6 +704,9 @@ export function bindCrmSubTabEvents(root, ctx, profiles, analyticsBundle, listCt
     });
   });
   if (subKey === 'cards' && listCtx) {
+    bindBulkDetailsBarEvents(root, 'crm-cards', '#crm-cards-container', (isOpen) => {
+      crmCardsDetailsOpen = isOpen;
+    });
     bindProgressiveList({
       root,
       buttonSelector: '#crm-cards-more',
@@ -712,7 +721,9 @@ export function bindCrmSubTabEvents(root, ctx, profiles, analyticsBundle, listCt
         if (!box) return;
         box.insertAdjacentHTML(
           'beforeend',
-          slice.map(listCtx.viewMode === 'c' ? renderCrmCardHtml : renderCrmTableRowHtml).join('')
+          slice
+            .map((p) => (listCtx.viewMode === 'c' ? renderCrmCardHtml(p, { openDetails: crmCardsDetailsOpen }) : renderCrmTableRowHtml(p)))
+            .join('')
         );
       },
     });

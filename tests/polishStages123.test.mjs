@@ -163,6 +163,12 @@ test('Stage 2: Collapsible alerts show top 3 first, simplified operator card, 3-
   assert.ok(tfBuilt.html.includes('امروز'));
   assert.ok(tfBuilt.html.includes('tf-more-filters'));
   assert.ok(tfBuilt.html.includes('data-tf-dir="inbound"'));
+
+  const opSrc = fs.readFileSync('web/src/ui/operatorCard.js', 'utf8');
+  assert.equal(opSrc.includes('Object.entries(PROMISE_TYPES)'), false);
+  assert.equal(opSrc.includes('Object.entries(PROMISE_CHANNELS)'), false);
+  assert.equal(opSrc.includes('PROMISE_TYPES['), false);
+  assert.equal(opSrc.includes('PROMISE_CHANNELS['), false);
 });
 
 test('Stage 3: Sales Funnel computes stages, conversion rate, churn side bucket, and respects customers.view', () => {
@@ -273,6 +279,41 @@ test('Stage 3: Sales Funnel computes stages, conversion rate, churn side bucket,
   assert.ok(adminHost.innerHTML.includes('data-qfast="urgent"'));
   assert.ok(adminHost.innerHTML.includes('id="crm-queue-search"'));
   assert.ok(adminHost.innerHTML.includes('id="crm-queue-filter-btn"'));
+
+  // Bulk Expand All / Collapse All bar rendered above cards when queue has items
+  const withItemsCtx = makeCtx('admin');
+  withItemsCtx.state.orders = [
+    {
+      id: 'o1',
+      code: 1001,
+      customerName: 'امیرحسین رضایی',
+      phone: '09121112233',
+      product: 'کفش دربی',
+      amount: 2500000,
+      status: 'pending',
+      date: '1405/03/01',
+      archived: false,
+    },
+  ];
+  const withItemsHost = createHost();
+  renderContactsView(withItemsHost, withItemsCtx, { mode: 'crm', initialTab: 'calls' });
+  assert.ok(withItemsHost.innerHTML.includes('id="crm-queue-expand-all"'));
+  assert.ok(withItemsHost.innerHTML.includes('id="crm-queue-collapse-all"'));
+  assert.ok(withItemsHost.innerHTML.includes('نمایش جزئیات ▾'));
+  assert.ok(withItemsHost.innerHTML.includes('بستن جزئیات ▴'));
+
+  // Customer cards tab also includes bulk expand/collapse bar
+  const cusHost = createHost();
+  renderContactsView(cusHost, withItemsCtx, { mode: 'customers', initialTab: 'list' });
+  assert.ok(cusHost.innerHTML.includes('id="cus-list-expand-all"'));
+  assert.ok(cusHost.innerHTML.includes('id="cus-list-collapse-all"'));
+  assert.ok(cusHost.innerHTML.includes('op-details-acc'));
+
+  // CRM cards tab also includes bulk expand/collapse bar
+  const crmCardsHost = createHost();
+  renderContactsView(crmCardsHost, withItemsCtx, { mode: 'crm', initialTab: 'cards' });
+  assert.ok(crmCardsHost.innerHTML.includes('id="crm-cards-expand-all"'));
+  assert.ok(crmCardsHost.innerHTML.includes('id="crm-cards-collapse-all"'));
 });
 
 test('CSP hygiene: zero style="" or <style> in modified JS modules', () => {
@@ -282,6 +323,9 @@ test('CSP hygiene: zero style="" or <style> in modified JS modules', () => {
     'web/src/modules/contacts.js',
     'web/src/modules/salesFunnel.js',
     'web/src/ui/operatorCard.js',
+    'web/src/ui/listCards.js',
+    'web/src/modules/crm.js',
+    'web/src/modules/customers.js',
     'web/src/modules/crmTelefonchyTab.js',
     'web/src/ui/sectionAlerts.js',
   ];

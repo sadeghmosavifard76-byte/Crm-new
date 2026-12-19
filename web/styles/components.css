@@ -9466,18 +9466,20 @@ input[type="search"].input::placeholder,
   display: flex;
   flex-direction: column;
   gap: 10px;
+  width: 100%;
+  max-width: 820px;
+  margin: 0 auto;
+  min-width: 0;
   min-height: 0;
-  padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: 16px;
 }
 
 .tools-submenu-scroll {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  max-height: calc(100dvh - 250px - env(safe-area-inset-bottom, 0px));
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding-bottom: 16px;
+  min-width: 0;
+  padding-bottom: 8px;
 }
 
 .tools-empty-prompt {
@@ -9512,6 +9514,10 @@ input[type="search"].input::placeholder,
   align-items: center;
 }
 
+.tools-submenu-scroll .tool-acc-title {
+  flex-wrap: wrap;
+}
+
 .tools-submenu-scroll .tool-acc-icon {
   width: 28px;
   height: 28px;
@@ -9527,18 +9533,29 @@ input[type="search"].input::placeholder,
   white-space: nowrap;
 }
 
+.tools-submenu-scroll .tool-acc-body,
+.tools-submenu-scroll .tool-acc-body .field,
+.tools-submenu-scroll .tool-acc-body .input,
+.tools-submenu-scroll .tool-acc-body .select {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
 .settings-hub-strip {
-  position: sticky;
-  top: 0;
-  z-index: 20;
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
-  margin-bottom: 4px;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 12px;
+  margin-bottom: 2px;
   border-radius: 14px;
-  border: 1px solid color-mix(in srgb, var(--gold) 36%, var(--border));
-  background: linear-gradient(135deg, color-mix(in srgb, var(--burgundy) 7%, var(--surface)), var(--surface-alt));
+  border: 1px solid color-mix(in srgb, var(--gold) 40%, var(--border));
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
 }
 
 .settings-hub-head {
@@ -9550,42 +9567,52 @@ input[type="search"].input::placeholder,
 }
 
 .settings-hub-chips {
-  display: flex;
-  flex-wrap: nowrap;
-  gap: 8px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  padding-bottom: 2px;
-  scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
 }
 
-.settings-hub-chips::-webkit-scrollbar {
-  display: none;
+@media (min-width: 720px) {
+  .settings-hub-chips {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 8px;
+  }
 }
 
 .settings-hub-chip {
-  flex: 1 0 auto;
-  min-width: 82px;
+  min-width: 0;
+  width: 100%;
   min-height: 44px;
-  padding: 6px 12px;
+  padding: 6px 6px;
+  box-sizing: border-box;
   border-radius: 12px;
   border: 1px solid var(--border);
-  background: var(--surface);
+  background: var(--surface-alt);
   color: var(--ink);
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   font-weight: 700;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 4px;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   cursor: pointer;
 }
 
 .settings-hub-chip-ic {
-  font-size: 1rem;
+  font-size: 0.95rem;
   line-height: 1;
+  flex: none;
+}
+
+.settings-hub-chip-lbl {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .settings-hub-chip.active {
@@ -9957,9 +9984,38 @@ input[type="search"].input::placeholder,
 
 /* کارت اپراتور ۳ خطه با ۳ دکمه بزرگ، جزئیات کشویی و منوی ⋮ شناور داخل صفحه */
 .op-cards-grid,
-#crm-cards-container {
+#crm-cards-container,
+#cus-list-container {
   align-items: start;
   overflow: visible;
+}
+.op-bulk-acc-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  margin-bottom: 8px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+}
+.op-bulk-acc-lbl {
+  font-weight: 700;
+}
+.op-bulk-acc-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.op-bulk-acc-btn {
+  min-height: 44px;
+  padding: 6px 12px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
 }
 .op-card {
   overflow: visible;
@@ -10001,13 +10057,17 @@ input[type="search"].input::placeholder,
 }
 .op-details-acc {
   border-top: 1px dashed var(--border);
-  padding-top: 4px;
+  padding-top: 6px;
 }
 .op-details-sum {
-  min-height: 36px;
+  min-height: 44px;
+  padding: 6px 12px;
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
   font-size: 0.78rem;
   font-weight: 700;
   color: var(--ink-secondary);
@@ -10018,11 +10078,25 @@ input[type="search"].input::placeholder,
 .op-details-sum::-webkit-details-marker {
   display: none;
 }
+.op-details-acc .op-sum-open {
+  display: none;
+}
+.op-details-acc[open] .op-sum-closed {
+  display: none;
+}
+.op-details-acc[open] .op-sum-open {
+  display: inline;
+}
+.op-details-acc[open] .op-details-sum {
+  border-color: color-mix(in srgb, var(--gold) 55%, var(--border));
+  background: var(--surface-tint);
+  color: var(--ink);
+}
 .op-details-body {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding-top: 6px;
+  padding-top: 8px;
 }
 .op-card-kebab {
   position: relative;
@@ -10061,6 +10135,10 @@ input[type="search"].input::placeholder,
   background: var(--surface);
   color: var(--ink);
   box-shadow: 0 14px 32px rgba(45, 10, 18, 0.24);
+}
+html[dir="rtl"] .op-kebab-panel {
+  right: 0;
+  left: auto;
 }
 .op-card-kebab[open] {
   z-index: 70;

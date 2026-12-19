@@ -22,6 +22,9 @@ import {
   getSavedViewMode,
   renderViewToggleHtml,
   bindViewToggleEvents,
+  renderDetailsSummaryHtml,
+  renderBulkDetailsBarHtml,
+  bindBulkDetailsBarEvents,
 } from '../ui/listCards.js';
 import { renderLoadMoreFooter, bindProgressiveList } from '../ui/lazyList.js';
 import { renderSectionAlertsHtml } from '../ui/sectionAlerts.js';
@@ -79,8 +82,9 @@ const TODAY_QUEUE_BUCKETS = new Set(['promise_today', 'reminder', 'birthday']);
 
 let queueFastFilter = 'all'; // 'all' | 'urgent' | 'today'
 let queueSearchQuery = '';
+let queueDetailsOpen = false;
 
-function renderCallOnlyQueueCardHtml(row, { canCreateCall = true } = {}) {
+function renderCallOnlyQueueCardHtml(row, { canCreateCall = true, openDetails = false } = {}) {
   const primary = row.primaryReason;
   const phone = String(row.phone || '');
   const displayPhone = formatDisplayPhone(phone);
@@ -108,8 +112,8 @@ function renderCallOnlyQueueCardHtml(row, { canCreateCall = true } = {}) {
       </div>
       ${
         hasLongReason
-          ? `<details class="op-details-acc">
-              <summary class="op-details-sum">جزئیات ▾</summary>
+          ? `<details class="op-details-acc"${openDetails ? ' open' : ''}>
+              ${renderDetailsSummaryHtml('نمایش جزئیات ▾', 'بستن جزئیات ▴')}
               <div class="op-details-body">
                 <div class="op-reason-line small">${esc(primary.text)}</div>
               </div>
@@ -300,12 +304,13 @@ function renderUnifiedQueueTab(state, role, unified, profiles, { canCus = true }
       ${
         pagedQueue.length
           ? viewMode === 'c'
-            ? `<div class="u-card-grid op-cards-grid" id="crm-queue-container">
+            ? `${renderBulkDetailsBarHtml('crm-queue', { label: 'جزئیات زیر کارت‌ها', allOpen: queueDetailsOpen })}
+              <div class="u-card-grid op-cards-grid" id="crm-queue-container">
                 ${pagedQueue
                   .map((row) =>
                     canCus
-                      ? renderOperatorCardHtml(row, { canCreateCall, canMessage })
-                      : renderCallOnlyQueueCardHtml(row, { canCreateCall })
+                      ? renderOperatorCardHtml(row, { canCreateCall, canMessage, openDetails: queueDetailsOpen })
+                      : renderCallOnlyQueueCardHtml(row, { canCreateCall, openDetails: queueDetailsOpen })
                   )
                   .join('')}
               </div>`
@@ -695,7 +700,7 @@ export function renderContactsView(root, ctx, { mode = 'crm', initialTab } = {})
       });
       return;
     }
-    if (e.target.closest('button, a, summary')) return;
+    if (e.target.closest('button, a, summary, details.op-details-acc')) return;
     if (!canCus) return;
     const profEl = e.target.closest('[data-open-profile]');
     if (profEl) ctx.actions.openCustomerProfile?.(profEl.dataset.openProfile);
@@ -720,6 +725,9 @@ export function renderContactsView(root, ctx, { mode = 'crm', initialTab } = {})
 
   if (activeTab === 'calls' && crmListCtx) {
     bindViewToggleEvents(root, 'crm', rerender);
+    bindBulkDetailsBarEvents(root, 'crm-queue', '#crm-queue-container', (isOpen) => {
+      queueDetailsOpen = isOpen;
+    });
     root.querySelectorAll('[data-qfast]').forEach((btn) => {
       btn.addEventListener('click', () => {
         queueFastFilter = btn.dataset.qfast || 'all';
@@ -870,9 +878,11 @@ export function renderContactsView(root, ctx, { mode = 'crm', initialTab } = {})
                     ? renderOperatorCardHtml(row, {
                         canCreateCall: crmListCtx.canCreateCall,
                         canMessage: crmListCtx.canMessage,
+                        openDetails: queueDetailsOpen,
                       })
                     : renderCallOnlyQueueCardHtml(row, {
                         canCreateCall: crmListCtx.canCreateCall,
+                        openDetails: queueDetailsOpen,
                       })
                 )
                 .join('')
