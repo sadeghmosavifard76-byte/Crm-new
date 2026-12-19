@@ -534,11 +534,10 @@ async function refreshConnectionBadge(opts = {}) {
   await m.paintConnBadge({ isLocal, cached: Boolean(opts.cached), authed: sessionStore.isAuthenticated() });
 }
 
-function closeUserMenu() {
-  const pop = document.getElementById('user-menu-popover');
-  const btn = document.getElementById('btn-user-menu');
-  if (pop) pop.hidden = true;
-  if (btn) btn.setAttribute('aria-expanded', 'false');
+const setUmLock=(on)=>document.body.classList.toggle('user-menu-open',on);
+function closeUserMenu(){
+  const p=document.getElementById('user-menu-popover'),g=document.getElementById('user-menu-backdrop'),b=document.getElementById('btn-user-menu');
+  if(p)p.hidden=true;if(g)g.hidden=true;setUmLock(false);if(b)b.setAttribute('aria-expanded','false');
 }
 
 function renderUserMenuPopover() {
@@ -854,29 +853,25 @@ function bindGlobalEvents() {
     if (document.visibilityState === 'visible') refreshConnectionBadge();
   }, 60000);
 
-  // ناحیه کاربری (User Account Menu)
   const userMenuBtn = document.getElementById('btn-user-menu');
   const userMenuPop = document.getElementById('user-menu-popover');
+  const userMenuBg = document.getElementById('user-menu-backdrop');
+  userMenuBg?.addEventListener('click', closeUserMenu);
   userMenuBtn?.addEventListener('click', (e) => {
     e.stopPropagation();
     if (!userMenuPop) return;
-    const willOpen = userMenuPop.hidden;
-    if (willOpen) {
+    if (userMenuPop.hidden) {
       renderUserMenuPopover();
       userMenuPop.hidden = false;
+      if (userMenuBg) userMenuBg.hidden = false;
+      setUmLock(true);
       userMenuBtn.setAttribute('aria-expanded', 'true');
       pushOverlayHistory('user-menu');
-    } else {
-      closeUserMenu();
-    }
+    } else closeUserMenu();
   });
   document.addEventListener('click', (e) => {
-    if (userMenuPop && !userMenuPop.hidden && !e.target.closest('.user-menu-wrap')) {
-      closeUserMenu();
-    }
-    if (!e.target.closest('.mob-kebab-wrap')) {
-      document.querySelectorAll('.mob-kebab-menu.is-open').forEach((m) => m.classList.remove('is-open'));
-    }
+    if (userMenuPop && !userMenuPop.hidden && !e.target.closest('.user-menu-wrap,#user-menu-popover')) closeUserMenu();
+    if (!e.target.closest('.mob-kebab-wrap')) document.querySelectorAll('.mob-kebab-menu.is-open').forEach((m) => m.classList.remove('is-open'));
   });
   document.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'k' || e.key === 'K' || e.code === 'KeyK')) {
@@ -1092,6 +1087,9 @@ async function bootstrap() {
             syncTypography();
             refreshConnectionBadge();
             renderCurrentView();
+            scheduleIdle(() => {
+              import('./ui/androidSetupWizard.js').then((m) => m.maybeOpenAndroidSetupWizard(ctx)).catch(() => {});
+            }, 900);
             return;
           }
           const adapter = getActiveAdapter();
@@ -1126,6 +1124,9 @@ async function bootstrap() {
       .catch(() => {});
     ROUTES.today.load()
       .then((m) => m.syncTodayReminderBadgeAndNotify?.(ctx, { notifyOnce: true }))
+      .catch(() => {});
+    import('./ui/androidSetupWizard.js')
+      .then((m) => m.maybeOpenAndroidSetupWizard(ctx))
       .catch(() => {});
   }, 1500);
 

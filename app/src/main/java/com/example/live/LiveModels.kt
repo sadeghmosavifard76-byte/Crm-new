@@ -24,6 +24,9 @@ data class LiveCall(
     val durationSec: Int = 0,
 ) {
     val isInbound: Boolean get() = direction == "inbound"
+    val isOutbound: Boolean get() = direction == "outbound"
+    val isDisplayableCall: Boolean get() = isInbound || isOutbound
+    val directionLabelFa: String get() = if (isOutbound) "تماس خروجی" else "تماس ورودی"
     val displayPhone: String get() = localPhone.ifBlank { phone }
 }
 

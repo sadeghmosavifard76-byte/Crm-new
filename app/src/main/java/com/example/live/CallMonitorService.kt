@@ -18,7 +18,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * سرویس پیش‌زمینه پایش تماس‌های ورودی فروشگاه (specialUse).
- * فقط تماس‌های ورودی (direction == "inbound") نمایش داده می‌شوند و هیچ دیتابیس محلی یا لاگ شماره ندارد.
+ * تماس‌های ورودی و خروجی ارسال‌شده توسط سرور (بدون فیلتر اپراتور در کلاینت) نمایش داده می‌شوند؛ هیچ دیتابیس محلی یا لاگ شماره ندارد.
  */
 class CallMonitorService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -126,8 +126,8 @@ class CallMonitorService : Service() {
                         val prevAfter = lastSeq
                         lastSeq = LiveHelpers.syncAfterSeq(prevAfter, data.seq)
                         if (prevAfter == 0L && data.items.isEmpty()) {
-                            // در شروع اتصال، اگر تماسی هم‌اکنون در حال زنگ‌خوردن است نمایش بده
-                            data.active.firstOrNull { it.isInbound && it.state == "ringing" }?.let { call ->
+                            // در شروع اتصال، اگر تماسی (ورودی یا خروجی) هم‌اکنون در حال زنگ‌خوردن/شماره‌گیری است نمایش بده
+                            data.active.firstOrNull { it.isDisplayableCall && it.state == "ringing" }?.let { call ->
                                 showAndLookup(client, call)
                             }
                         } else {
@@ -165,8 +165,8 @@ class CallMonitorService : Service() {
     private fun handleEvents(client: LiveApiClient, items: List<LiveEvent>) {
         for (ev in items) {
             if (ev.seq > lastSeq) lastSeq = ev.seq
-            // فقط تماس‌های ورودی نمایش داده شوند
-            if (!ev.call.isInbound) continue
+            // سرور رویدادهای دیگران را نمی‌فرستد؛ اینجا روی operator فیلتر نمی‌کنیم و ورودی/خروجی را نمایش می‌دهیم
+            if (!ev.call.isDisplayableCall) continue
             when (ev.type) {
                 "ringing" -> showAndLookup(client, ev.call)
                 "answered" -> bubbleManager?.markCallAnswered(ev.call)
@@ -177,7 +177,8 @@ class CallMonitorService : Service() {
     }
 
     private fun showAndLookup(client: LiveApiClient, call: LiveCall) {
-        bubbleManager?.showIncomingCall(call, null)
+        val stateLabel = if (call.isOutbound) "در حال شماره‌گیری" else "در حال زنگ خوردن"
+        bubbleManager?.showIncomingCall(call, null, stateLabel)
         serviceScope.launch {
             when (val res = client.lookupCustomer(call.displayPhone)) {
                 is LiveApiResult.Success -> {

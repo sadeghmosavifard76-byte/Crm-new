@@ -81,11 +81,12 @@ object LiveNotifications {
         phone: String,
         lookup: LiveLookupResult?,
         stateLabel: String,
+        isOutbound: Boolean = false,
     ) {
         ensureChannels(context)
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         val localDigits = LiveHelpers.normalizePhoneDigits(LiveHelpers.toLocalPhone(phone))
-        val titleName = lookup?.name?.takeIf { it.isNotBlank() } ?: "تماس ورودی"
+        val titleName = lookup?.name?.takeIf { it.isNotBlank() } ?: if (isOutbound) "تماس خروجی" else "تماس ورودی"
         val formattedPhone = LiveHelpers.formatPhoneFa(phone)
         val summaryParts = mutableListOf(formattedPhone)
         if (lookup != null && !lookup.restricted && lookup.found) {

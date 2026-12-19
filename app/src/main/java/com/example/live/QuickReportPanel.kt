@@ -438,7 +438,7 @@ class QuickReportPanel(
             result = serverResult,
             summary = finalSummary,
             followUpDays = selectedFollowUpDays,
-            direction = "inbound",
+            direction = if (call.isOutbound) "outbound" else "inbound",
             durationSec = call.durationSec,
             callId = call.id,
         )
