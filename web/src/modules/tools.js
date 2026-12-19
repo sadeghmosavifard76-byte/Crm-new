@@ -20,9 +20,14 @@ import { accRepo } from '../core/accountingEngine.js';
 import { getCarriersList, validateTrackingTemplate, isBuiltInCarrierId } from '../core/carriers.js';
 import { THEME_PRESETS, readSavedThemePrefs } from '../core/themeEngine.js';
 import { buildAppearanceMarkup, bindAppearanceControls } from '../ui/appearanceModal.js';
-import { renderUnifiedSettingsHeaderHtml, bindUnifiedSettingsHeaderEvents } from './settingsHub.js';
+import {
+  renderUnifiedSettingsHeaderHtml,
+  bindUnifiedSettingsHeaderEvents,
+  resolveSettingsGroupForCard,
+} from './settingsHub.js';
 
-const openToolCards = new Set(['perms']);
+const openToolCards = new Set();
+let activeToolsGroup = '';
 let pendingScrollCard = '';
 
 function validateMemberName(raw) {
@@ -37,6 +42,7 @@ function validateMemberName(raw) {
 export function openToolsCard(cardKey) {
   if (!cardKey) return;
   const mapped = cardKey === 'connections' ? 'carriers' : cardKey;
+  activeToolsGroup = resolveSettingsGroupForCard(mapped) || '';
   openToolCards.clear();
   openToolCards.add(mapped);
   pendingScrollCard = mapped;
@@ -907,49 +913,53 @@ export async function renderToolsView(root, ctx) {
       : (state.settings.operatorName || 'همکار');
 
     root.innerHTML = `
-      ${renderUnifiedSettingsHeaderHtml({ activeRoute: 'tools', activeCard: 'appearance', role })}
-      <div class="tools-stack">
-        <details class="tool-acc" data-tool-card="appearance" open>
-          <summary class="tool-acc-head">
-            <span class="tool-acc-title">
-              <span class="tool-acc-icon" aria-hidden="true">🎨</span>
-              <span>ظاهر، رنگ تم و انیمیشن سه‌بعدی</span>
-              <span class="settings-scope-badge is-personal">فقط برای حساب شما</span>
-            </span>
-            <span class="tool-acc-end">
-              <span class="tool-status">${esc(curPresetLabel)}</span>
-              <span class="tool-acc-chev" aria-hidden="true">▾</span>
-            </span>
-          </summary>
-          <div class="tool-acc-body" id="tools-appearance-body">
-            ${buildAppearanceMarkup(state.settings)}
-          </div>
-        </details>
+      <div class="tools-page-shell">
+        ${renderUnifiedSettingsHeaderHtml({ activeRoute: 'tools', activeGroup: 'appearance', role })}
+        <div class="tools-submenu-scroll">
+          <div class="tools-stack">
+            <details class="tool-acc" data-tool-card="appearance" open>
+              <summary class="tool-acc-head">
+                <span class="tool-acc-title">
+                  <span class="tool-acc-icon" aria-hidden="true">🎨</span>
+                  <span>ظاهر، رنگ تم و انیمیشن سه‌بعدی</span>
+                  <span class="settings-scope-badge is-personal">فقط برای حساب شما</span>
+                </span>
+                <span class="tool-acc-end">
+                  <span class="tool-status">${esc(curPresetLabel)}</span>
+                  <span class="tool-acc-chev" aria-hidden="true">▾</span>
+                </span>
+              </summary>
+              <div class="tool-acc-body" id="tools-appearance-body">
+                ${buildAppearanceMarkup(state.settings)}
+              </div>
+            </details>
 
-        <details class="tool-acc" data-tool-card="role" open>
-          <summary class="tool-acc-head">
-            <span class="tool-acc-title">
-              <span class="tool-acc-icon" aria-hidden="true">👤</span>
-              <span>نام و نقش شما</span>
-              <span class="settings-scope-badge is-personal">فقط‌خواندنی</span>
-            </span>
-            <span class="tool-acc-end">
-              <span class="tool-status">${esc(displayOpName)} · ${esc(role.label || 'همکار')}</span>
-              <span class="tool-acc-chev" aria-hidden="true">▾</span>
-            </span>
-          </summary>
-          <div class="tool-acc-body">
-            <div class="field">
-              <label for="op-name-in">نام شما</label>
-              <input class="input" id="op-name-in" value="${esc(displayOpName)}" readonly aria-readonly="true" />
-            </div>
-            <div class="field">
-              <label for="role-readonly-in">نقش شما</label>
-              <input class="input" id="role-readonly-in" value="${esc(role.label || 'همکار')}" readonly aria-readonly="true" />
-            </div>
-            <p class="small muted">تنظیمات مدیریتی فروشگاه و همگام‌سازی خودکار توسط مدیر مدیریت می‌شود.</p>
+            <details class="tool-acc" data-tool-card="role" open>
+              <summary class="tool-acc-head">
+                <span class="tool-acc-title">
+                  <span class="tool-acc-icon" aria-hidden="true">👤</span>
+                  <span>نام و نقش شما</span>
+                  <span class="settings-scope-badge is-personal">فقط‌خواندنی</span>
+                </span>
+                <span class="tool-acc-end">
+                  <span class="tool-status">${esc(displayOpName)} · ${esc(role.label || 'همکار')}</span>
+                  <span class="tool-acc-chev" aria-hidden="true">▾</span>
+                </span>
+              </summary>
+              <div class="tool-acc-body">
+                <div class="field">
+                  <label for="op-name-in">نام شما</label>
+                  <input class="input" id="op-name-in" value="${esc(displayOpName)}" readonly aria-readonly="true" />
+                </div>
+                <div class="field">
+                  <label for="role-readonly-in">نقش شما</label>
+                  <input class="input" id="role-readonly-in" value="${esc(role.label || 'همکار')}" readonly aria-readonly="true" />
+                </div>
+                <p class="small muted">تنظیمات مدیریتی فروشگاه و همگام‌سازی خودکار توسط مدیر مدیریت می‌شود.</p>
+              </div>
+            </details>
           </div>
-        </details>
+        </div>
       </div>
     `;
     bindUnifiedSettingsHeaderEvents(root, ctx, 'tools');
@@ -977,20 +987,33 @@ export async function renderToolsView(root, ctx) {
     </div>
   `;
 
-  const activeCardKey = Array.from(openToolCards)[0] || 'perms';
+  const groupEmptyPromptHtml = `
+    <section class="panel tools-empty-prompt" data-tools-empty="1">
+      <div class="tools-empty-gear" aria-hidden="true">⚙️</div>
+      <strong>لطفاً یک منوی اصلی را انتخاب کنید</strong>
+      <p class="small muted">برای مشاهده تنظیمات بیشتر، از بالا یکی از بخش‌ها را انتخاب نمایید.</p>
+    </section>
+  `;
+
+  const activeCardKey = Array.from(openToolCards)[0] || '';
+  const showGrp = (g) => activeToolsGroup === g;
+
   root.innerHTML = `
-    <div class="ws-link-strip" role="navigation" aria-label="بخش‌های سیستم">
-      <button type="button" class="ws-link-pill" id="tools-nav-data">💾 پشتیبان و سرور</button>
-      <span class="ws-link-pill is-active">⚙️ تیم و تنظیمات</span>
-    </div>
+    <div class="tools-page-shell">
+      ${renderUnifiedSettingsHeaderHtml({
+        activeRoute: 'tools',
+        activeCard: activeCardKey,
+        activeGroup: activeToolsGroup,
+        role,
+      })}
 
-    ${renderUnifiedSettingsHeaderHtml({ activeRoute: 'tools', activeCard: activeCardKey, role })}
+      <div class="tools-submenu-scroll">
+        ${!activeToolsGroup ? groupEmptyPromptHtml : ''}
+        <div class="tools-stack" ${!activeToolsGroup ? 'hidden' : ''}>
+          ${showGrp('admin') ? secHead('🛡️', 'مدیریت تیم، دسترسی‌ها و نقش‌ها') : ''}
 
-    <div class="tools-stack">
-      ${secHead('👥', 'تیم، دسترسی‌ها و نقش‌ها')}
-
-      <!-- ۱. اعضا و دسترسی‌ها (الگوی ساده و منظم مرجع) -->
-      <details class="tool-acc" data-tool-card="perms" ${isOpen('perms') ? 'open' : ''}>
+          <!-- ۱. اعضا و دسترسی‌ها (الگوی ساده و منظم مرجع) -->
+          ${showGrp('admin') ? `<details class="tool-acc" data-tool-card="perms" ${isOpen('perms') ? 'open' : ''}>
         <summary class="tool-acc-head">
           <span class="tool-acc-title">
             <span class="tool-acc-icon" aria-hidden="true">👥</span>
@@ -1084,10 +1107,10 @@ export async function renderToolsView(root, ctx) {
           }
           <div id="tools-server-users-slot"></div>
         </div>
-      </details>
+      </details>` : ''}
 
       <!-- جدول شفاف دسترسی چهار نقش اصلی -->
-      <details class="tool-acc" data-tool-card="role-matrix" ${isOpen('role-matrix') ? 'open' : ''}>
+      ${showGrp('admin') ? `<details class="tool-acc" data-tool-card="role-matrix" ${isOpen('role-matrix') ? 'open' : ''}>
         <summary class="tool-acc-head">
           <span class="tool-acc-title">
             <span class="tool-acc-icon" aria-hidden="true">📋</span>
@@ -1128,10 +1151,10 @@ export async function renderToolsView(root, ctx) {
             </table>
           </div>
         </div>
-      </details>
+      </details>` : ''}
 
       <!-- ۶. نام و نقش شما -->
-      <details class="tool-acc" data-tool-card="role" ${isOpen('role') ? 'open' : ''}>
+      ${showGrp('admin') ? `<details class="tool-acc" data-tool-card="role" ${isOpen('role') ? 'open' : ''}>
         <summary class="tool-acc-head">
           <span class="tool-acc-title">
             <span class="tool-acc-icon" aria-hidden="true">👤</span>
@@ -1159,10 +1182,10 @@ export async function renderToolsView(root, ctx) {
           </div>
           <button type="button" class="btn btn-primary btn-lg-eq" id="save-identity-btn">ذخیره</button>
         </div>
-      </details>
+      </details>` : ''}
 
       <!-- ۷. گزارش فعالیت‌ها -->
-      <details class="tool-acc" data-tool-card="audit" ${isOpen('audit') ? 'open' : ''}>
+      ${showGrp('admin') ? `<details class="tool-acc" data-tool-card="audit" ${isOpen('audit') ? 'open' : ''}>
         <summary class="tool-acc-head">
           <span class="tool-acc-title">
             <span class="tool-acc-icon" aria-hidden="true">📜</span>
@@ -1194,12 +1217,12 @@ export async function renderToolsView(root, ctx) {
           </div>
           <div id="tools-server-audit-slot"></div>
         </div>
-      </details>
+      </details>` : ''}
 
-      ${secHead('🧩', 'قالب‌ها، فهرست‌ها و تنظیمات برنامه')}
+      ${showGrp('appearance') ? secHead('🎨', 'ظاهر و ویجت شناور') : ''}
 
       <!-- ظاهر، رنگ تم و انیمیشن سه‌بعدی -->
-      ${(() => {
+      ${showGrp('appearance') ? (() => {
         const savedTheme = readSavedThemePrefs();
         const curPresetId = state.settings?.themePreset || savedTheme.preset || 'burgundy';
         const curPresetLabel =
@@ -1222,11 +1245,30 @@ export async function renderToolsView(root, ctx) {
         <div class="tool-acc-body" id="tools-appearance-body">
           ${buildAppearanceMarkup(state.settings)}
         </div>
+      </details>
+      <details class="tool-acc" data-tool-card="widget" ${isOpen('widget') ? 'open' : ''}>
+        <summary class="tool-acc-head">
+          <span class="tool-acc-title">
+            <span class="tool-acc-icon" aria-hidden="true">✨</span>
+            <span>ویجت شناور</span>
+            <span class="settings-scope-badge is-personal">فقط برای حساب شما</span>
+          </span>
+          <span class="tool-acc-end">
+            <span class="tool-status">${dial.enabled !== false ? 'فعال' : 'خاموش'}</span>
+            <span class="tool-acc-chev" aria-hidden="true">▾</span>
+          </span>
+        </summary>
+        <div class="tool-acc-body">
+          <p class="small muted">میانبرها، جایگاه و ظاهر دکمه‌ی شناور سریع خود را شخصی‌سازی کنید.</p>
+          <button type="button" class="btn btn-gold btn-lg-eq" id="open-widget-settings-btn-tab">✨ تنظیمات ویجت من</button>
+        </div>
       </details>`;
-      })()}
+      })() : ''}
+
+      ${showGrp('shop') ? secHead('🏪', 'تنظیمات فروشگاه') : ''}
 
       <!-- ۸. قالب‌های پیام آماده -->
-      <details class="tool-acc" data-tool-card="templates" ${isOpen('templates') ? 'open' : ''}>
+      ${showGrp('shop') ? `<details class="tool-acc" data-tool-card="templates" ${isOpen('templates') ? 'open' : ''}>
         <summary class="tool-acc-head">
           <span class="tool-acc-title">
             <span class="tool-acc-icon" aria-hidden="true">📝</span>
@@ -1268,10 +1310,10 @@ export async function renderToolsView(root, ctx) {
               .join('')}
           </div>
         </div>
-      </details>
+      </details>` : ''}
 
       <!-- ۹. فهرست‌های پایه -->
-      <details class="tool-acc" data-tool-card="lists" ${isOpen('lists') ? 'open' : ''}>
+      ${showGrp('shop') ? `<details class="tool-acc" data-tool-card="lists" ${isOpen('lists') ? 'open' : ''}>
         <summary class="tool-acc-head">
           <span class="tool-acc-title">
             <span class="tool-acc-icon" aria-hidden="true">📋</span>
@@ -1302,10 +1344,12 @@ export async function renderToolsView(root, ctx) {
           </div>
           ${isAdmin ? '<button type="button" class="btn btn-primary btn-lg-eq" id="save-lists-btn">ذخیره</button>' : ''}
         </div>
-      </details>
+      </details>` : ''}
+
+      ${showGrp('messages') ? secHead('🔔', 'پیام‌ها، هشدارها و اعلان‌ها') : ''}
 
       <!-- ۱۰. هشدارها و دکمه سریع -->
-      <details class="tool-acc" data-tool-card="alerts" ${isOpen('alerts') ? 'open' : ''}>
+      ${showGrp('messages') ? `<details class="tool-acc" data-tool-card="alerts" ${isOpen('alerts') ? 'open' : ''}>
         <summary class="tool-acc-head">
           <span class="tool-acc-title">
             <span class="tool-acc-icon" aria-hidden="true">🔔</span>
@@ -1347,10 +1391,12 @@ export async function renderToolsView(root, ctx) {
             <button type="button" class="btn btn-gold btn-lg-eq" id="open-widget-settings-btn">✨ تنظیمات ویجت من</button>
           </div>
         </div>
-      </details>
+      </details>` : ''}
+
+      ${showGrp('connections') ? secHead('🔗', 'ارتباطات، ارسال و تلفنچی') : ''}
 
       <!-- ۱۱. اتصالات، شرکت‌های ارسال و تلفنچی -->
-      ${(() => {
+      ${showGrp('connections') ? (() => {
         const carriersAll = getCarriersList(state.settings?.carriers);
         const enabledCnt = carriersAll.filter((c) => c.enabled !== false).length;
         return `
@@ -1438,28 +1484,74 @@ export async function renderToolsView(root, ctx) {
           }
         </div>
       </details>`;
-      })()}
+      })() : ''}
 
-      <!-- لینک ساده به صفحه واحد پشتیبان و سرور -->
-      <div class="panel">
-        <div class="order-card-top">
-          <div>
-            <strong>💾 پشتیبان و سرور</strong>
-            <div class="small muted">وضعیت اتصال، همگام‌سازی، پشتیبان‌گیری، وارد/صادر کردن داده، تنظیمات سرور، Supabase، پاک‌سازی کامل و اثر انگشت در این صفحه است.</div>
-          </div>
-          <button type="button" class="btn btn-primary btn-sm" id="tools-go-data-backup">رفتن به پشتیبان و سرور ←</button>
+      ${showGrp('system') ? `
+        ${secHead('💾', 'سیستم، پشتیبان و داده')}
+        <button type="button" class="tool-acc tools-nav-card" id="tools-go-data-backup">
+          <span class="tool-acc-head">
+            <span class="tool-acc-title">
+              <span class="tool-acc-icon" aria-hidden="true">💾</span>
+              <span>پشتیبان و سرور</span>
+            </span>
+            <span class="tool-acc-end">
+              <span class="tool-status">باز کردن</span>
+              <span class="tool-acc-chev" aria-hidden="true">←</span>
+            </span>
+          </span>
+        </button>
+        <button type="button" class="tool-acc tools-nav-card" id="tools-go-data-migration">
+          <span class="tool-acc-head">
+            <span class="tool-acc-title">
+              <span class="tool-acc-icon" aria-hidden="true">📥</span>
+              <span>ورود / خروج داده</span>
+            </span>
+            <span class="tool-acc-end">
+              <span class="tool-status">باز کردن</span>
+              <span class="tool-acc-chev" aria-hidden="true">←</span>
+            </span>
+          </span>
+        </button>
+        <button type="button" class="tool-acc tools-nav-card" id="tools-go-data-advanced">
+          <span class="tool-acc-head">
+            <span class="tool-acc-title">
+              <span class="tool-acc-icon" aria-hidden="true">⚙️</span>
+              <span>پیشرفته</span>
+            </span>
+            <span class="tool-acc-end">
+              <span class="tool-status">فقط مدیر</span>
+              <span class="tool-acc-chev" aria-hidden="true">←</span>
+            </span>
+          </span>
+        </button>
+      ` : ''}
         </div>
       </div>
     </div>
   `;
 
   // جابه‌جایی سریع به صفحه «پشتیبان و سرور» و نوار یکپارچه تنظیمات
-  bindUnifiedSettingsHeaderEvents(root, ctx, 'tools', (card) => {
-    openToolCards.add(card);
-  });
+  bindUnifiedSettingsHeaderEvents(
+    root,
+    ctx,
+    'tools',
+    (card) => {
+      openToolCards.add(card);
+    },
+    (groupId) => {
+      activeToolsGroup = groupId;
+      openToolCards.clear();
+      renderToolsView(root, ctx);
+    }
+  );
   root.querySelector('#tools-nav-data')?.addEventListener('click', () => ctx.navigate('data'));
   root.querySelector('#tools-go-data-backup')?.addEventListener('click', () => ctx.actions.openDataBackupSection('status'));
+  root.querySelector('#tools-go-data-migration')?.addEventListener('click', () => ctx.actions.openDataBackupSection('migration'));
+  root.querySelector('#tools-go-data-advanced')?.addEventListener('click', () => ctx.actions.openDataBackupSection('advanced'));
   root.querySelector('#tools-telefonchy-btn')?.addEventListener('click', () => ctx.actions.openTelefonchySettings?.());
+  root.querySelector('#open-widget-settings-btn-tab')?.addEventListener('click', () => {
+    ctx.actions.openWidgetSettings?.();
+  });
 
   // حفظ وضعیت باز/بسته کارت‌ها حین کار کاربر
   root.querySelectorAll('details[data-tool-card]').forEach((det) => {

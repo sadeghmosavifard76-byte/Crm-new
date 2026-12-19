@@ -374,95 +374,73 @@ export function renderOperatorCardHtml(itemOrProfile, opts = {}) {
           ? 'is-gold'
           : 'is-info';
 
+  const latestOrderText = latestOrder
+    ? `#${faNumber(latestOrder.stableCode)} ${latestOrder.product || ''} (${shipText})`
+    : 'بدون سفارش';
+  const line3Text = lastCall
+    ? `آخرین سفارش: ${latestOrderText} · آخرین تماس: ${lastCallText}`
+    : `آخرین سفارش: ${latestOrderText}`;
+  const telHref = displayPhone ? `tel:${displayPhone.replace(/[^+\d]/g, '')}` : '';
+
   return `
     <article class="op-card ${cardTone}" data-op-phone="${esc(phone)}">
       <div class="op-card-head">
         <div class="op-card-ident min-w-0">
-          <div class="toolbar gap-xs">
+          <div class="op-line-1">
             <strong class="op-card-name">${esc(name)}</strong>
-            ${p?.code ? `<span class="u-code-pill">#${faNumber(p.code)}</span>` : ''}
             ${p ? renderTierBadgeButton(p.tierInfo || { orderCount: p.orderCount, totalAmount: p.netSales }, { compact: true, customerName: name }) : ''}
+            ${primary ? `<span class="pill pill-${esc(primary.tone)}">${esc(primary.label)}</span>` : ''}
           </div>
-          <div class="toolbar gap-xs small muted">
-            <span class="ltr mono">${esc(displayPhone)}</span>
-            <button type="button" class="oc-mini-btn" data-copy="${esc(displayPhone)}" data-copy-label="تلفن" aria-label="کپی شماره" title="کپی شماره">📋</button>
-            ${p?.city ? `<span>· 📍 ${esc(p.city)}</span>` : ''}
+          ${primary?.text ? `<div class="op-reason-line small">${esc(primary.text)}</div>` : ''}
+          <div class="op-line-3 small muted">${esc(line3Text)}</div>
+        </div>
+        <details class="op-card-kebab">
+          <summary class="btn btn-sm op-kebab-sum" aria-label="امکانات بیشتر ${esc(name)}">⋮</summary>
+          <div class="op-kebab-panel">
+            ${vias.length ? `<div class="toolbar gap-xs">${vias.map((v) => { const vm = VIA_BADGE_MAP[v]; return vm ? `<span class="${esc(vm.cls)}">${esc(vm.label)}</span>` : ''; }).join('')}</div>` : ''}
+            <button type="button" class="btn btn-sm" data-copy="${esc(displayPhone)}" data-copy-label="تلفن">📋 کپی شماره (${esc(displayPhone)})</button>
+            ${contactActionsHtml({ phone: displayPhone, name, canMessage, compact: false, primaryCall: false })}
+            ${canMessage ? `<button type="button" class="btn btn-sm" data-op-order-msg="${esc(phone)}" data-op-name="${esc(name)}">📦 وضعیت سفارش</button>` : ''}
+            ${canCreateCall ? `<button type="button" class="btn btn-sm btn-gold" data-op-promise="${esc(phone)}" data-op-name="${esc(name)}">🤝 ثبت وعده</button>` : ''}
+            ${
+              !compactMode
+                ? `<div class="op-facts-grid small">
+                    <div class="op-fact"><span class="muted">💳 مانده:</span> <strong class="${(p?.totalRemaining || 0) > 0 ? 'text-bad' : 'text-ok'}">${(p?.totalRemaining || 0) > 0 ? formatToman(p.totalRemaining) : 'تسویه'}</strong></div>
+                    ${tasteSummary ? `<div class="op-fact"><span class="muted">🎨 سلیقه:</span> <strong>${esc(tasteSummary)}</strong></div>` : ''}
+                    <div class="op-fact"><span class="muted">🎂 تولد:</span> <strong>${esc(bdayText)}</strong></div>
+                  </div>`
+                : ''
+            }
+            ${
+              extraReasons.length
+                ? `<div class="toolbar gap-xs">${extraReasons.map((r) => `<span class="pill pill-${esc(r.tone)}">${esc(r.label)}</span>`).join('')}</div>`
+                : ''
+            }
+            ${
+              canCreateCall
+                ? `<div class="op-quick-outcomes" role="group" aria-label="ثبت سریع نتیجه تماس">
+                    ${QUICK_OUTCOMES.map(
+                      (o) => `<button type="button" class="btn btn-xs op-outcome-btn ${esc(o.cls)}" data-op-outcome="${esc(o.key)}" data-op-phone="${esc(phone)}" data-op-name="${esc(name)}" data-op-topic="${esc(primary?.suggestedTopic || 'پیگیری سفارش و ارسال')}">${esc(o.label)}</button>`
+                    ).join('')}
+                  </div>`
+                : ''
+            }
           </div>
-        </div>
-        <div class="op-card-badges toolbar gap-xs">
-          ${vias
-            .map((v) => {
-              const vm = VIA_BADGE_MAP[v];
-              return vm ? `<span class="${esc(vm.cls)}">${esc(vm.label)}</span>` : '';
-            })
-            .join('')}
-          ${primary ? `<span class="pill pill-${esc(primary.tone)}">${esc(primary.label)}</span>` : ''}
-        </div>
+        </details>
       </div>
-
-      ${primary?.text ? `<div class="op-reason-line small"><strong>علت پیگیری:</strong> ${esc(primary.text)}</div>` : ''}
-      <details class="op-more"><summary>جزئیات بیشتر ▾</summary>
-      ${
-        extraReasons.length
-          ? `<div class="toolbar gap-xs">
-              ${extraReasons.map((r) => `<span class="pill pill-${esc(r.tone)}">${esc(r.label)}</span>`).join('')}
-            </div>`
-          : ''
-      }
-
-      ${
-        !compactMode
-          ? `<div class="op-facts-grid small">
-              <div class="op-fact">
-                <span class="muted">🛍️ آخرین سفارش و ارسال:</span>
-                <strong>${latestOrder ? `#${faNumber(latestOrder.stableCode)} ${esc(latestOrder.product)} · ${esc(shipText)}` : 'بدون سفارش'}</strong>
-              </div>
-              <div class="op-fact">
-                <span class="muted">💳 مانده حساب:</span>
-                <strong class="${(p?.totalRemaining || 0) > 0 ? 'text-bad' : 'text-ok'}">${(p?.totalRemaining || 0) > 0 ? formatToman(p.totalRemaining) : 'تسویه'}</strong>
-              </div>
-              <div class="op-fact">
-                <span class="muted">🎨 سلیقه:</span>
-                <strong>${esc(tasteSummary || 'ثبت‌نشده')}</strong>
-              </div>
-              <div class="op-fact">
-                <span class="muted">🎂 تولد / 📞 آخرین تماس:</span>
-                <strong>${esc(bdayText)} · ${esc(lastCallText)}</strong>
-              </div>
-            </div>`
-          : ''
-      }
-      </details>
 
       ${renderOpenPromisesHtml(openPromises, { canManage: canCreateCall, nowMs, compact: !hideProfileBtn })}
 
-      <div class="op-card-actions stack gap-xs">
-        <div class="toolbar gap-xs">
-          ${contactActionsHtml({ phone: displayPhone, name, canMessage, compact: false, primaryCall: true })}
-          ${
-            canMessage
-              ? `<button type="button" class="btn btn-sm" data-op-order-msg="${esc(phone)}" data-op-name="${esc(name)}">📦 وضعیت سفارش</button>`
-              : ''
-          }
-          ${
-            canCreateCall
-              ? `<button type="button" class="btn btn-sm btn-gold" data-op-promise="${esc(phone)}" data-op-name="${esc(name)}">🤝 ثبت وعده</button>`
-              : ''
-          }
-          ${
-            !hideProfileBtn
-              ? `<button type="button" class="btn btn-sm btn-primary" data-open-profile="${esc(phone)}">👤 پروفایل</button>`
-              : ''
-          }
-        </div>
+      <div class="op-primary-acts">
+        ${telHref ? `<a class="btn btn-primary op-act-btn" href="${esc(telHref)}">📞 تماس</a>` : ''}
         ${
           canCreateCall
-            ? `<details class="op-more"><summary>ثبت سریع نتیجه تماس ▾</summary><div class="op-quick-outcomes" role="group" aria-label="ثبت سریع نتیجه تماس">
-                <span class="small muted">نتیجه سریع:</span>
-                ${QUICK_OUTCOMES.map(
-                  (o) => `<button type="button" class="btn btn-xs op-outcome-btn ${esc(o.cls)}" data-op-outcome="${esc(o.key)}" data-op-phone="${esc(phone)}" data-op-name="${esc(name)}" data-op-topic="${esc(primary?.suggestedTopic || 'پیگیری سفارش و ارسال')}">${esc(o.label)}</button>`
-                ).join('')}
-              </div></details>`
+            ? `<button type="button" class="btn btn-gold op-act-btn" data-q-log="${esc(phone)}" data-q-name="${esc(name)}" data-q-topic="${esc(primary?.suggestedTopic || 'پیگیری سفارش و ارسال')}">📝 ثبت گزارش</button>`
+            : ''
+        }
+        ${
+          !hideProfileBtn
+            ? `<button type="button" class="btn op-act-btn" data-open-profile="${esc(phone)}">👤 پروفایل</button>`
             : ''
         }
       </div>

@@ -6,7 +6,7 @@
  */
 
 import { esc, hasPermission } from '../core/security.js';
-import { faNumber } from '../core/jalali.js';
+import { faNumber, normalizePersian } from '../core/jalali.js';
 import {
   crmRepo,
   buildAllCustomerProfiles,
@@ -26,6 +26,7 @@ import {
 import { renderLoadMoreFooter, bindProgressiveList } from '../ui/lazyList.js';
 import { renderSectionAlertsHtml } from '../ui/sectionAlerts.js';
 import { renderTelefonchyTabHtml } from './crmTelefonchyTab.js';
+import { renderSalesFunnelTab, bindSalesFunnelEvents } from './salesFunnel.js';
 import {
   QUICK_OUTCOMES,
   renderOperatorCardHtml,
@@ -67,6 +68,18 @@ const VIA_FILTER_PILLS = Object.freeze([
   { key: 'support_chat', label: '💬 چت پشتیبانی' },
 ]);
 
+const URGENT_QUEUE_BUCKETS = new Set([
+  'promise_overdue',
+  'unanswered_msg',
+  'pbx_missed',
+  'unshipped',
+  'churn',
+]);
+const TODAY_QUEUE_BUCKETS = new Set(['promise_today', 'reminder', 'birthday']);
+
+let queueFastFilter = 'all'; // 'all' | 'urgent' | 'today'
+let queueSearchQuery = '';
+
 function renderQueueTableRowHtml(row, { canCreateCall = true, canMessage = true } = {}) {
   const p = row.profile;
   const primary = row.primaryReason;
@@ -106,12 +119,35 @@ function renderUnifiedQueueTab(state, role, unified, profiles) {
   const canMessage = Boolean(role?.isAdmin) || hasPermission(role, 'orders.message') || hasPermission(role, 'o.sms');
   const bucketKey = crmUi.queueBucket || 'all';
   const viaKey = crmUi.queueVia || 'all';
+  const normSearch = normalizePersian(queueSearchQuery || '');
+  const searchDigits = String(queueSearchQuery || '').replace(/\D+/g, '');
+
+  const urgentCount = unified.items.filter((it) =>
+    (it.reasonKeys || []).some((k) => URGENT_QUEUE_BUCKETS.has(k))
+  ).length;
+  const todayCount = unified.items.filter((it) =>
+    (it.reasonKeys || []).some((k) => TODAY_QUEUE_BUCKETS.has(k))
+  ).length;
 
   const visibleRows = unified.items.filter((item) => {
     const matchBucket = bucketKey === 'all' || item.reasonKeys.includes(bucketKey);
     const matchVia = viaKey === 'all' || item.vias.includes(viaKey);
-    return matchBucket && matchVia;
+    const matchFast =
+      queueFastFilter === 'all'
+        ? true
+        : queueFastFilter === 'urgent'
+          ? item.reasonKeys.some((k) => URGENT_QUEUE_BUCKETS.has(k))
+          : item.reasonKeys.some((k) => TODAY_QUEUE_BUCKETS.has(k));
+    const matchSearch =
+      !normSearch && !searchDigits
+        ? true
+        : normalizePersian(item.name || '').includes(normSearch) ||
+          (searchDigits && String(item.phone || '').replace(/\D+/g, '').includes(searchDigits)) ||
+          String(formatDisplayPhone(item.phone || '')).includes(queueSearchQuery.trim());
+    return matchBucket && matchVia && matchFast && matchSearch;
   });
+
+  const activeFilterCount = (bucketKey !== 'all' ? 1 : 0) + (viaKey !== 'all' ? 1 : 0);
 
   const pagedQueue = visibleRows.slice(0, crmUi.queueLimit);
   const pagedCalls = (state.calls || []).slice(0, crmUi.callsLimit);
@@ -156,6 +192,32 @@ function renderUnifiedQueueTab(state, role, unified, profiles) {
         ${renderViewToggleHtml('crm', viewMode)}
       </div>
 
+      <div class="crm-q-fast-chips" role="group" aria-label="فیلتر سریع صف من">
+        <button type="button" class="chip crm-q-fast-btn ${queueFastFilter === 'urgent' ? 'active is-urgent' : ''}" data-qfast="urgent">
+          🔥 فوری (${faNumber(urgentCount)})
+        </button>
+        <button type="button" class="chip crm-q-fast-btn ${queueFastFilter === 'today' ? 'active' : ''}" data-qfast="today">
+          📅 امروز (${faNumber(todayCount)})
+        </button>
+        <button type="button" class="chip crm-q-fast-btn ${queueFastFilter === 'all' ? 'active' : ''}" data-qfast="all">
+          همه (${faNumber(unified.items.length)})
+        </button>
+      </div>
+
+      <div class="crm-q-search-row">
+        <input
+          type="search"
+          id="crm-queue-search"
+          class="input crm-q-search-in"
+          placeholder="جستجو بر اساس نام یا شماره مشتری..."
+          value="${esc(queueSearchQuery)}"
+          aria-label="جستجوی نام یا شماره در صف من"
+        >
+        <button type="button" class="btn btn-sm crm-q-filter-btn ${activeFilterCount ? 'btn-gold' : ''}" id="crm-queue-filter-btn" aria-haspopup="dialog">
+          ⚙️ فیلتر${activeFilterCount ? ` (${faNumber(activeFilterCount)})` : ''}
+        </button>
+      </div>
+
       <div class="mob-dropdown-bar">
         <label class="mob-dropdown-lbl" for="crm-queue-select">📋 صف من:</label>
         <select class="select mob-dropdown-select" id="crm-queue-select" aria-label="انتخاب دسته صف تماس">
@@ -170,31 +232,6 @@ function renderUnifiedQueueTab(state, role, unified, profiles) {
             </optgroup>`
           ).join('')}
         </select>
-      </div>
-
-      <div class="scroll-fade-wrap desk-only-chips">
-        <div class="chip-bar mob-scroll-chips scroll-fade-x">
-          <button type="button" class="chip ${bucketKey === 'all' ? 'active' : ''}" data-qbuck="all">
-            همه · کار امروز: ${faNumber(unified.todayTaskCount || 0)}
-          </button>
-          ${QUEUE_GROUPS.map(
-            (g) => `<span class="small muted fw-bold">${esc(g.label)}</span>${g.buckets
-              .map(
-                (m) => `<button type="button" class="chip ${bucketKey === m.key ? 'active' : ''}" data-qbuck="${esc(m.key)}">
-                  ${esc(m.label)} (${faNumber(unified.bucketCounts[m.key] || 0)})
-                </button>`
-              )
-              .join('')}`
-          ).join('')}
-        </div>
-      </div>
-
-      <div class="scroll-fade-wrap mt-1">
-        <div class="chip-bar mob-scroll-chips scroll-fade-x" role="group" aria-label="فیلتر منبع ورودی">
-          ${VIA_FILTER_PILLS.map(
-            (vp) => `<button type="button" class="chip ${viaKey === vp.key ? 'active' : ''}" data-qvia="${esc(vp.key)}">${esc(vp.label)} (${faNumber(unified.viaCounts[vp.key] || 0)})</button>`
-          ).join('')}
-        </div>
       </div>
 
       ${
@@ -248,6 +285,7 @@ function renderUnifiedQueueTab(state, role, unified, profiles) {
 
   return {
     html,
+    unified,
     queueItems: visibleRows,
     queueShown: pagedQueue.length,
     callsItems: state.calls || [],
@@ -259,9 +297,10 @@ function renderUnifiedQueueTab(state, role, unified, profiles) {
   };
 }
 
-function normalizeActiveTab(mode, initialTab, canCrm) {
+function normalizeActiveTab(mode, initialTab, canCrm, canCus = true) {
   if (mode === 'customers') {
     const t = initialTab || customersUi.subTab || 'list';
+    if (t === 'funnel' && !canCus) return 'list';
     if (!canCrm && (t === 'calls' || t === 'queue' || t === 'telefonchy' || t === 'tastes' || t === 'import')) {
       return 'list';
     }
@@ -269,6 +308,7 @@ function normalizeActiveTab(mode, initialTab, canCrm) {
   }
   const t = initialTab || crmUi.subTab || 'calls';
   if (!canCrm) return 'list';
+  if (t === 'funnel' && !canCus) return 'calls';
   if (t === 'queue') return 'calls';
   return t;
 }
@@ -289,7 +329,7 @@ export function renderContactsView(root, ctx, { mode = 'crm', initialTab } = {})
   }
 
   const effectiveMode = mode === 'customers' || !canCrm ? 'customers' : 'crm';
-  const activeTab = normalizeActiveTab(effectiveMode, initialTab, canCrm);
+  const activeTab = normalizeActiveTab(effectiveMode, initialTab, canCrm, canCus);
   if (effectiveMode === 'crm') crmUi.subTab = activeTab;
   else if (['list', 'birthdays', 'club', 'sales', 'report', 'notes', 'calls'].includes(activeTab)) {
     customersUi.subTab = activeTab;
@@ -332,6 +372,9 @@ export function renderContactsView(root, ctx, { mode = 'crm', initialTab } = {})
     const built = renderCrmCardsTab(profiles, role);
     tabBody = built.html;
     crmListCtx = built;
+  } else if (activeTab === 'funnel' && canCus) {
+    const built = renderSalesFunnelTab(profiles, { canCreateCall });
+    tabBody = built.html;
   } else if (activeTab === 'club') {
     const built = renderClubTab(profiles, canMsg);
     tabBody = built.html;
@@ -376,6 +419,7 @@ export function renderContactsView(root, ctx, { mode = 'crm', initialTab } = {})
   }
 
   const CRM_MORE_TABS = [
+    { key: 'club', icon: '👑', label: 'باشگاه' },
     { key: 'tastes', icon: '🎨', label: 'سلیقه‌ها' },
     { key: 'notes', icon: '📝', label: 'یادداشت‌ها' },
     { key: 'telefonchy', icon: '📞', label: 'تلفنچی' },
@@ -386,6 +430,7 @@ export function renderContactsView(root, ctx, { mode = 'crm', initialTab } = {})
   ];
 
   const CUS_MORE_TABS = [
+    { key: 'club', icon: '👑', label: 'باشگاه', show: true },
     { key: 'birthdays', icon: '🎂', label: 'تولدها', show: true },
     { key: 'notes', icon: '📝', label: 'یادداشت‌ها', show: true },
     { key: 'sales', icon: '🛍️', label: 'آمار فروش', show: true },
@@ -411,34 +456,29 @@ export function renderContactsView(root, ctx, { mode = 'crm', initialTab } = {})
   const primaryTabsHtml =
     effectiveMode === 'crm'
       ? `
-        <div class="chip-bar desk-subtabs" id="cus-subtabs">
-          <button type="button" class="chip ${activeTab === 'calls' ? 'active' : ''}" data-ksub="calls">📋 صف من</button>
-          <button type="button" class="chip ${activeTab === 'cards' || activeTab === 'list' ? 'active' : ''}" data-ksub="cards">👥 مشتریان</button>
-          <button type="button" class="chip ${activeTab === 'club' ? 'active' : ''}" data-ksub="club">👑 باشگاه</button>
+        <div class="chip-bar desk-subtabs" id="cus-subtabs" role="tablist">
+          <button type="button" class="chip ${activeTab === 'calls' ? 'active' : ''}" data-ksub="calls">صف من</button>
+          <button type="button" class="chip ${activeTab === 'cards' || activeTab === 'list' ? 'active' : ''}" data-ksub="cards">مشتریان</button>
+          ${canCus ? `<button type="button" class="chip ${activeTab === 'funnel' ? 'active' : ''}" data-ksub="funnel">قیف فروش</button>` : ''}
           <button type="button" class="chip ${activeMore ? 'active' : ''}" id="crm-desk-more-tabs">${activeMore ? esc(activeMore.label) : 'بیشتر'} ▾</button>
         </div>
         <div class="mob-subtabs-4" role="tablist">
           <button type="button" class="mob-stab ${activeTab === 'calls' ? 'active' : ''}" data-mob-ksub="calls">صف من</button>
           <button type="button" class="mob-stab ${activeTab === 'cards' || activeTab === 'list' ? 'active' : ''}" data-mob-ksub="cards">مشتریان</button>
-          <button type="button" class="mob-stab ${activeTab === 'club' ? 'active' : ''}" data-mob-ksub="club">باشگاه</button>
+          ${canCus ? `<button type="button" class="mob-stab ${activeTab === 'funnel' ? 'active' : ''}" data-mob-ksub="funnel">قیف فروش</button>` : ''}
           <button type="button" class="mob-stab ${activeMore ? 'active' : ''}" id="crm-mob-more-tabs">${activeMore ? esc(activeMore.label) : 'بیشتر'} ▾</button>
         </div>`
       : `
-        <div class="chip-bar desk-subtabs" id="cus-subtabs">
-          ${canCrm ? '<button type="button" class="chip" data-csub="queue">📋 صف من</button>' : ''}
-          <button type="button" class="chip ${activeTab === 'list' ? 'active' : ''}" data-csub="list">👥 مشتریان</button>
-          <button type="button" class="chip ${activeTab === 'club' ? 'active' : ''}" data-csub="club">👑 باشگاه</button>
-          <button type="button" class="chip ${activeTab === 'birthdays' ? 'active' : ''}" data-csub="birthdays">🎂 تولدها</button>
-          <button type="button" class="chip ${activeMore && activeTab !== 'birthdays' ? 'active' : ''}" id="cus-desk-more-tabs">${activeMore && activeTab !== 'birthdays' ? esc(activeMore.label) : 'بیشتر'} ▾</button>
+        <div class="chip-bar desk-subtabs" id="cus-subtabs" role="tablist">
+          ${canCrm ? '<button type="button" class="chip" data-csub="queue">صف من</button>' : ''}
+          <button type="button" class="chip ${activeTab === 'list' ? 'active' : ''}" data-csub="list">مشتریان</button>
+          ${canCus ? `<button type="button" class="chip ${activeTab === 'funnel' ? 'active' : ''}" data-csub="funnel">قیف فروش</button>` : ''}
+          <button type="button" class="chip ${activeMore ? 'active' : ''}" id="cus-desk-more-tabs">${activeMore ? esc(activeMore.label) : 'بیشتر'} ▾</button>
         </div>
         <div class="mob-subtabs-4" role="tablist">
+          ${canCrm ? '<button type="button" class="mob-stab" data-mob-csub="queue">صف من</button>' : ''}
           <button type="button" class="mob-stab ${activeTab === 'list' ? 'active' : ''}" data-mob-csub="list">مشتریان</button>
-          ${
-            canCrm
-              ? '<button type="button" class="mob-stab" data-mob-csub="queue">صف من</button>'
-              : `<button type="button" class="mob-stab ${activeTab === 'birthdays' ? 'active' : ''}" data-mob-csub="birthdays">تولدها</button>`
-          }
-          <button type="button" class="mob-stab ${activeTab === 'club' ? 'active' : ''}" data-mob-csub="club">باشگاه</button>
+          ${canCus ? `<button type="button" class="mob-stab ${activeTab === 'funnel' ? 'active' : ''}" data-mob-csub="funnel">قیف فروش</button>` : ''}
           <button type="button" class="mob-stab ${activeMore ? 'active' : ''}" id="cus-mob-more-tabs">${activeMore ? esc(activeMore.label) : 'بیشتر'} ▾</button>
         </div>`;
 
@@ -603,6 +643,101 @@ export function renderContactsView(root, ctx, { mode = 'crm', initialTab } = {})
 
   if (activeTab === 'calls' && crmListCtx) {
     bindViewToggleEvents(root, 'crm', rerender);
+    root.querySelectorAll('[data-qfast]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        queueFastFilter = btn.dataset.qfast || 'all';
+        crmUi.queueLimit = CONTACTS_QUEUE_PAGE_SIZE;
+        rerender();
+      });
+    });
+    const searchIn = root.querySelector('#crm-queue-search');
+    searchIn?.addEventListener('input', (e) => {
+      queueSearchQuery = e.target.value || '';
+      crmUi.queueLimit = CONTACTS_QUEUE_PAGE_SIZE;
+      clearTimeout(searchIn._qTimer);
+      searchIn._qTimer = setTimeout(() => {
+        const pos = searchIn.selectionStart || queueSearchQuery.length;
+        rerender();
+        const next = root.querySelector('#crm-queue-search');
+        if (next) {
+          next.focus();
+          try {
+            next.setSelectionRange(pos, pos);
+          } catch {}
+        }
+      }, 180);
+    });
+    root.querySelector('#crm-queue-filter-btn')?.addEventListener('click', () => {
+      const uni = crmListCtx.unified;
+      const curBucket = crmUi.queueBucket || 'all';
+      const curVia = crmUi.queueVia || 'all';
+      openDialog({
+        title: '⚙️ فیلترهای صف من',
+        bottomSheet: true,
+        html: `
+          <div class="stack gap-sm">
+            <div>
+              <h4 class="small fw-bold mb-1">منبع ورودی</h4>
+              <div class="chip-bar">
+                ${VIA_FILTER_PILLS.map(
+                  (vp) => `<button type="button" class="chip ${curVia === vp.key ? 'active' : ''}" data-bs-via="${esc(vp.key)}">${esc(vp.label)} (${faNumber(uni.viaCounts[vp.key] || 0)})</button>`
+                ).join('')}
+              </div>
+            </div>
+            <div>
+              <h4 class="small fw-bold mb-1">دسته‌بندی صف</h4>
+              <div class="chip-bar mb-1">
+                <button type="button" class="chip ${curBucket === 'all' ? 'active' : ''}" data-bs-buck="all">همه · کار امروز: ${faNumber(uni.todayTaskCount || 0)}</button>
+              </div>
+              ${QUEUE_GROUPS.map(
+                (g) => `<div class="mt-1">
+                  <div class="small muted fw-bold mb-1">${esc(g.label)}</div>
+                  <div class="chip-bar">
+                    ${g.buckets
+                      .map(
+                        (m) => `<button type="button" class="chip ${curBucket === m.key ? 'active' : ''}" data-bs-buck="${esc(m.key)}">${esc(m.label)} (${faNumber(uni.bucketCounts[m.key] || 0)})</button>`
+                      )
+                      .join('')}
+                  </div>
+                </div>`
+              ).join('')}
+            </div>
+            <div class="toolbar mt-1">
+              <button type="button" class="btn btn-sm" id="crm-bs-reset">پاک کردن فیلترها</button>
+              <button type="button" class="btn btn-primary btn-sm" id="crm-bs-close">بستن</button>
+            </div>
+          </div>
+        `,
+        onMount(body, close) {
+          body.querySelectorAll('[data-bs-buck]').forEach((b) => {
+            b.addEventListener('click', () => {
+              crmUi.queueBucket = b.dataset.bsBuck || 'all';
+              crmUi.queueLimit = CONTACTS_QUEUE_PAGE_SIZE;
+              close();
+              rerender();
+            });
+          });
+          body.querySelectorAll('[data-bs-via]').forEach((b) => {
+            b.addEventListener('click', () => {
+              crmUi.queueVia = b.dataset.bsVia || 'all';
+              crmUi.queueLimit = CONTACTS_QUEUE_PAGE_SIZE;
+              close();
+              rerender();
+            });
+          });
+          body.querySelector('#crm-bs-reset')?.addEventListener('click', () => {
+            crmUi.queueBucket = 'all';
+            crmUi.queueVia = 'all';
+            queueFastFilter = 'all';
+            queueSearchQuery = '';
+            crmUi.queueLimit = CONTACTS_QUEUE_PAGE_SIZE;
+            close();
+            rerender();
+          });
+          body.querySelector('#crm-bs-close')?.addEventListener('click', close);
+        },
+      });
+    });
     root.querySelector('#crm-queue-select')?.addEventListener('change', (e) => {
       crmUi.queueBucket = e.target.value || 'all';
       crmUi.queueLimit = CONTACTS_QUEUE_PAGE_SIZE;
@@ -689,8 +824,16 @@ export function renderContactsView(root, ctx, { mode = 'crm', initialTab } = {})
     });
   }
 
-  // زیرتب‌های مشتری‌محور و CRM-محور با rerender یکپارچه
-  if (['list', 'club', 'birthdays', 'notes', 'calls_stats'].includes(activeTab)) {
+  // زیرتب‌های مشتری‌محور، قیف فروش و CRM-محور با rerender یکپارچه
+  if (activeTab === 'funnel' && canCus) {
+    bindSalesFunnelEvents(root, {
+      onRerender: () => renderContactsView(root, ctx, { mode: effectiveMode, initialTab: 'funnel' }),
+      onLogCall: ({ phone, name }) => {
+        if (!canCreateCall) return;
+        openCallFormModal(ctx, { phone, name, topic: 'پیگیری قیف فروش' });
+      },
+    });
+  } else if (['list', 'club', 'birthdays', 'notes', 'calls_stats'].includes(activeTab)) {
     bindCustomerSubTabEvents(root, ctx, profiles, analyticsBundle, cusListCtx, {
       onRerender: rerender,
       activeSubTab: activeTab === 'calls_stats' ? 'calls' : activeTab,
