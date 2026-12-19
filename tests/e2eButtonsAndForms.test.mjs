@@ -445,6 +445,10 @@ test('Playwright E2E: all pages, buttons, forms, validation, persistence & 4-rol
       await clearToasts(page);
       await page.fill('#cf2-name', 'مشتری آزمایشی دو');
       await page.fill('#cf2-phone', '09120003344');
+      await page.evaluate(() => {
+        const d = document.querySelector('.cf2-more-details');
+        if (d) d.open = true;
+      });
       await page.fill('#cf2-dur', '-15');
       await page.evaluate(() => {
         const f = document.querySelector('#call-form-v2');

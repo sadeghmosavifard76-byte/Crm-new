@@ -9955,12 +9955,31 @@ input[type="search"].input::placeholder,
   white-space: nowrap;
 }
 
-/* کارت اپراتور ۳ خطه با ۳ دکمه بزرگ و منوی ⋮ شناور */
+/* کارت اپراتور ۳ خطه با ۳ دکمه بزرگ، جزئیات کشویی و منوی ⋮ شناور داخل صفحه */
+.op-cards-grid,
+#crm-cards-container {
+  align-items: start;
+  overflow: visible;
+}
 .op-card {
   overflow: visible;
 }
+.op-card::before {
+  border-start-start-radius: var(--radius-md);
+  border-end-start-radius: var(--radius-md);
+}
+.op-card-head {
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: nowrap;
+  overflow: visible;
+}
 .op-card-ident {
-  flex: 1 1 auto;
+  flex: 1 1 0;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -9971,9 +9990,39 @@ input[type="search"].input::placeholder,
   align-items: center;
   gap: 6px;
 }
+.op-reason-line.is-clamp {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .op-line-3 {
   line-height: 1.5;
   overflow-wrap: anywhere;
+}
+.op-details-acc {
+  border-top: 1px dashed var(--border);
+  padding-top: 4px;
+}
+.op-details-sum {
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--ink-secondary);
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+.op-details-sum::-webkit-details-marker {
+  display: none;
+}
+.op-details-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
 }
 .op-card-kebab {
   position: relative;
@@ -9994,10 +10043,13 @@ input[type="search"].input::placeholder,
 }
 .op-kebab-panel {
   position: absolute;
-  inset-inline-end: 0;
+  inset-inline-start: 0;
+  inset-inline-end: auto;
   top: calc(100% + 6px);
-  z-index: 45;
-  width: min(300px, calc(100vw - 44px));
+  z-index: 60;
+  width: min(300px, calc(100vw - 32px));
+  max-width: calc(100vw - 32px);
+  box-sizing: border-box;
   max-height: 62dvh;
   overflow-y: auto;
   display: flex;
@@ -10011,7 +10063,7 @@ input[type="search"].input::placeholder,
   box-shadow: 0 14px 32px rgba(45, 10, 18, 0.24);
 }
 .op-card-kebab[open] {
-  z-index: 50;
+  z-index: 70;
 }
 .op-primary-acts {
   display: grid;
@@ -10026,6 +10078,50 @@ input[type="search"].input::placeholder,
   font-weight: 800;
   justify-content: center;
   white-space: nowrap;
+}
+
+/* فرم ثبت سریع گزارش تماس و فروش */
+.cf2-quick-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid color-mix(in srgb, var(--gold) 45%, var(--border));
+  background: var(--surface-tint);
+}
+.cf2-quick-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.cf2-quick-lbl {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--ink-secondary);
+}
+.cf2-quick-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cf2-qchip {
+  min-height: 44px;
+  padding: 6px 12px;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+.cf2-sale-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1.5px solid color-mix(in srgb, #16a34a 45%, var(--border));
+  background: color-mix(in srgb, #16a34a 8%, var(--surface));
+}
+.cf2-sale-box[hidden] {
+  display: none;
 }
 
 /* تلفنچی: ۳ شاخص خلاصه + فیلترهای بیشتر تاشو */

@@ -95,6 +95,7 @@ function renderCallOnlyQueueCardHtml(row, { canCreateCall = true } = {}) {
           ? 'is-gold'
           : 'is-info';
 
+  const hasLongReason = Boolean(primary?.text && primary.text.length > 42);
   return `
     <article class="op-card op-card-callonly ${toneClass}" data-op-phone="${esc(phone)}">
       <div class="op-card-ident min-w-0">
@@ -103,8 +104,18 @@ function renderCallOnlyQueueCardHtml(row, { canCreateCall = true } = {}) {
           ${primary ? `<span class="pill pill-${esc(primary.tone)}">${esc(primary.label)}</span>` : ''}
         </div>
         <div class="small muted ltr mono">${esc(displayPhone || '—')}</div>
-        ${primary?.text ? `<div class="op-reason-line small">${esc(primary.text)}</div>` : ''}
+        ${primary?.text ? `<div class="op-reason-line is-clamp small">${esc(primary.text)}</div>` : ''}
       </div>
+      ${
+        hasLongReason
+          ? `<details class="op-details-acc">
+              <summary class="op-details-sum">جزئیات ▾</summary>
+              <div class="op-details-body">
+                <div class="op-reason-line small">${esc(primary.text)}</div>
+              </div>
+            </details>`
+          : ''
+      }
       <div class="op-callonly-acts">
         ${telHref ? `<a class="btn btn-primary op-act-btn" href="${esc(telHref)}">📞 تماس</a>` : ''}
         ${

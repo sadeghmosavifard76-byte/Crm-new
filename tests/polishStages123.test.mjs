@@ -130,14 +130,20 @@ test('Stage 2: Collapsible alerts show top 3 first, simplified operator card, 3-
     {
       phone: '09121112233',
       name: 'علی رضایی',
-      primaryReason: { label: 'پیگیری', text: 'وعده امروز برای پیگیری', tone: 'warn', suggestedTopic: 'پیگیری' },
+      primaryReason: { label: 'پیگیری', text: 'وعده امروز برای پیگیری سفارش چرمی مشتری قدیمی', tone: 'warn', suggestedTopic: 'پیگیری' },
       reasonKeys: ['promise_today'],
       vias: ['orders'],
-      profile: { tier: { label: 'وفادار', tone: 'gold' }, orders: [], callsStats: {} },
+      profile: {
+        tier: { label: 'وفادار', tone: 'gold' },
+        orders: [{ stableCode: 1001, product: 'کفش دربی', status: 'shipped' }],
+        callsStats: {},
+      },
     },
     { canCreateCall: true, canMessage: true }
   );
   assert.ok(opHtml.includes('op-line-1'));
+  assert.ok(opHtml.includes('op-details-acc'));
+  assert.equal(/<details class="op-details-acc"[^>]*\bopen\b/.test(opHtml), false);
   assert.ok(opHtml.includes('op-line-3'));
   assert.ok(opHtml.includes('op-card-kebab'));
   assert.ok(opHtml.includes('📞 تماس'));
