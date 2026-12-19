@@ -116,7 +116,6 @@ export function openConnStatusSheet(ctx) {
 
       const render = async () => {
         const rows = [];
-        let tone = '';
         if (isLocal) {
           rows.push(row('📱', 'حالت محلی', 'داده‌ها فقط روی همین دستگاه ذخیره می‌شوند و به سرور نمی‌روند.', 'warn'));
         } else {
@@ -175,14 +174,13 @@ export function openConnStatusSheet(ctx) {
             ${newer ? '<button type="button" class="btn btn-primary" id="cs-reload">⬆️ بارگذاری نسخهٔ جدید</button>' : ''}
             ${admin || isLocal ? '<button type="button" class="btn btn-ghost" id="cs-settings">⚙️ تنظیمات اتصال</button>' : ''}
           </div>`;
-        tone = '';
         box.querySelector('#cs-sync')?.addEventListener('click', async (e) => {
           const b = e.currentTarget;
           b.disabled = true;
           b.textContent = 'در حال همگام‌سازی…';
           try {
-            await getActiveAdapter().pull({});
-            showToast('همگام‌سازی انجام شد.', 'ok');
+            const res = await getActiveAdapter().pull({});
+            showToast(res?.unchanged ? 'اطلاعات این دستگاه به‌روز است.' : 'همگام‌سازی انجام شد.', 'ok');
           } catch (err) {
             showToast(`همگام‌سازی نشد: ${err?.message || 'خطا'}`, 'error');
           }

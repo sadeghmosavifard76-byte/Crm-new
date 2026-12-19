@@ -1248,6 +1248,7 @@ export async function syncTodayReminderBadgeAndNotify(ctx, { notifyOnce = false 
     ]);
     const state = ctx.store.getState();
     const role = ctx.store.getRoleState?.() || { permissions: ['*'], isAdmin: true };
+    const accSnap = accMod.accRepo.getData();
     const crmSnap = crmMod.crmRepo.getData();
     const bundle = remMod.Reminders.computeDue(toJalaliISO(), {
       accData: accSnap,
@@ -1272,10 +1273,13 @@ export async function syncTodayReminderBadgeAndNotify(ctx, { notifyOnce = false 
 
     if (notifyOnce && !todayReminderSessionNotified && activeDueCount > 0) {
       todayReminderSessionNotified = true;
+      const promiseTotal = overduePromisesCount + todayPromisesCount;
       const msg = overdue.length
         ? `⏰ ${faNumber(overdue.length)} سررسید عقب‌افتاده و ${faNumber(todayDue.length)} سررسید امروز در انتظار پیگیری است.`
-        : `⏰ ${faNumber(todayDue.length)} یادآور یا قسط با سررسید امروز دارید.`;
-      showToast(msg, overdue.length ? 'warn' : 'info');
+        : todayDue.length
+          ? `⏰ ${faNumber(todayDue.length)} یادآور یا قسط با سررسید امروز دارید.`
+          : `🤝 ${faNumber(promiseTotal)} وعده مشتری در انتظار پیگیری دارید.`;
+      showToast(msg, overdue.length || overduePromisesCount ? 'warn' : 'info');
       try {
         if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
           new Notification('امپراطور چرم · یادآور سررسیدها', { body: msg });

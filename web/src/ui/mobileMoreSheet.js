@@ -535,7 +535,6 @@ function faDateTime(ms) {
 /** تاریخ و ساعت آخرین به‌روزرسانی برنامه و آخرین همگام‌سازی داده */
 function fillVersionInfo(el) {
   if (!el) return;
-  const lines = [];
   let sync = 0;
   try {
     sync = Number(localStorage.getItem('emperor_last_sync_at')) || 0;
@@ -558,5 +557,4 @@ function fillVersionInfo(el) {
     .then((r) => (r.ok ? r.json() : null))
     .then((j) => render(Number(j?.builtAt) || 0))
     .catch(() => {});
-  return lines;
 }

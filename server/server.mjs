@@ -3442,7 +3442,7 @@ function streamFileSafely(filePath, res) {
 
 /* ---------- سرویس‌ورکر برنامه (نسخه‌بندی‌شده؛ کد برنامه روی گوشی می‌ماند) ---------- */
 const SW_PRECACHE_DIRS = ['src', 'styles', 'config', 'assets'];
-let swCache = { at: 0, body: '' };
+let swCache = { at: 0, body: '', build: '', builtAt: 0 };
 
 function listSwFiles(dirAbs, relBase, out) {
   let items = [];
@@ -3469,11 +3469,17 @@ function buildServiceWorkerSource() {
   files.sort((a, b) => (a.rel < b.rel ? -1 : 1));
   const h = crypto.createHash('sha1');
   const urls = [];
+  let builtAt = 0;
   for (const f of files) {
     const entry = getStaticEntry(f.abs);
     if (!entry) continue;
     urls.push(f.rel);
     h.update(`${f.rel}:${entry.etag}\n`);
+    try {
+      builtAt = Math.max(builtAt, fs.statSync(f.abs).mtimeMs);
+    } catch {
+      /* ignore */
+    }
   }
   const build = h.digest('hex').slice(0, 16);
   const body = `/* Emperor service worker — build ${build} */
@@ -3532,25 +3538,14 @@ self.addEventListener('fetch', (event) => {
   })());
 });
 `;
-  swCache = { at: now, body };
+  swCache = { at: now, body, build, builtAt: Math.round(builtAt) };
   return body;
 }
 
 function serveVersionInfo(req, res) {
-  const files = [];
-  for (const d of SW_PRECACHE_DIRS) listSwFiles(path.join(WEB_ROOT, d), `/${d}`, files);
-  let builtAt = 0;
-  for (const f of files) {
-    try {
-      builtAt = Math.max(builtAt, fs.statSync(f.abs).mtimeMs);
-    } catch {
-      /* ignore */
-    }
-  }
-  const sw = buildServiceWorkerSource();
-  const build = (sw.match(/const BUILD = "([0-9a-f]+)"/) || [])[1] || '';
+  buildServiceWorkerSource();
   setCommonHeaders(req, res);
-  const body = Buffer.from(JSON.stringify({ build, builtAt: Math.round(builtAt) }), 'utf8');
+  const body = Buffer.from(JSON.stringify({ build: swCache.build, builtAt: swCache.builtAt }), 'utf8');
   res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Length': body.length });
   res.end(req.method === 'HEAD' ? undefined : body);
 }
