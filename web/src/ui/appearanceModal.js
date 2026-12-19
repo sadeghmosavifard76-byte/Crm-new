@@ -50,7 +50,7 @@ export function buildAppearanceMarkup(stateSettings = {}) {
   return `
     <div class="theme-appearance-card" data-appearance-panel="1">
       <div class="theme-section-lbl">
-        <span>🌓 حالت نمایش</span>
+        <span>🌓 حالت نمایش <span class="settings-scope-badge is-personal">فقط برای حساب شما</span></span>
         <span class="small muted">${themeMode === 'dark' ? 'حالت تاریک فعال' : 'حالت روشن فعال'}</span>
       </div>
       <div class="theme-mode-switch" role="group" aria-label="حالت روشن و تاریک">

@@ -957,8 +957,11 @@ function renderOrderCard(o, { canSms, payStatus = null, tierInfo = null, carrier
   ].filter(Boolean);
   const prodLine = prodParts.join(' ');
 
+  const rawPhone = String(o.displayPhone || o.phone || '').trim();
+  const showPhone = rawPhone && rawPhone !== '***' ? rawPhone : '';
+
   const subMetaParts = [
-    o.displayPhone ? `<span class="ltr">${esc(o.displayPhone)}</span>` : '',
+    showPhone ? `<span class="ltr">${esc(showPhone)}</span>` : '',
     o.cc ? `مشتری ${faNumber(o.cc)}` : '',
     o.date ? displayJalali(o.date) : '',
     o.city ? esc(o.city) : '',
@@ -994,7 +997,7 @@ function renderOrderCard(o, { canSms, payStatus = null, tierInfo = null, carrier
 
   const quickBtnsHtml = `
     <div class="oc-foot-acts">
-      ${contactActionsHtml({ phone: o.displayPhone, name: o.customerName, canMessage: canSms, compact: true })}
+      ${showPhone ? contactActionsHtml({ phone: showPhone, name: o.customerName, canMessage: canSms, compact: true }) : ''}
       ${
         canSms
           ? `<button type="button" class="oc-mini-btn is-primary" data-ord-act="message" data-id="${esc(o.id)}" aria-label="ارسال پیام" title="پیام">💬</button>`
@@ -1057,7 +1060,7 @@ function renderOrderTableRow(o, { canSms, getPayForOrder = null }) {
     </td>
     <td>
       <div class="toolbar gap-xs">
-        ${contactActionsHtml({ phone: o.displayPhone, name: o.customerName, canMessage: canSms, compact: true })}
+        ${o.displayPhone && String(o.displayPhone).trim() !== '***' && String(o.phone || '').trim() !== '***' ? contactActionsHtml({ phone: o.displayPhone, name: o.customerName, canMessage: canSms, compact: true }) : ''}
         ${canSms ? `<button type="button" class="btn btn-sm btn-primary" data-ord-act="message" data-id="${esc(o.id)}">💬 پیام</button>` : ''}
       </div>
     </td>

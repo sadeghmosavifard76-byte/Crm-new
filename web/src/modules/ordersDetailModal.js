@@ -290,8 +290,13 @@ export function openOrderDetailModalUnified(ctx, orderId, { onEdit, onMessage } 
               </div>`;
         })()}
 
+        ${(() => {
+          const rawPhone = String(o.displayPhone || o.phone || '').trim();
+          const phoneMasked = rawPhone === '***';
+          const addrMasked = String(o.address || '').trim() === '***';
+          return `
         <div class="order-meta">
-          <span><strong>موبایل:</strong> <span class="ltr mono">${esc(o.displayPhone || o.phone || '—')}</span></span>
+          ${phoneMasked ? '' : `<span><strong>موبایل:</strong> <span class="ltr mono">${esc(rawPhone || '—')}</span></span>`}
           <span><strong>شهر:</strong> ${esc(o.city || 'نامشخص')}</span>
           <span><strong>محصول:</strong> ${esc(o.product)}</span>
           <span><strong>رنگ / سایز:</strong> ${esc(o.color || '—')} / ${esc(o.size || '—')}</span>
@@ -299,10 +304,15 @@ export function openOrderDetailModalUnified(ctx, orderId, { onEdit, onMessage } 
           <span><strong>کدپستی:</strong> <span class="ltr mono">${esc(o.postal_code || 'ثبت نشده')}</span></span>
         </div>
 
-        <div class="field">
-          <label>آدرس پستی</label>
-          <div class="small">${esc(o.address || 'ثبت نشده')}</div>
-        </div>
+        ${
+          addrMasked
+            ? ''
+            : `<div class="field">
+                <label>آدرس پستی</label>
+                <div class="small">${esc(o.address || 'ثبت نشده')}</div>
+              </div>`
+        }`;
+        })()}
 
         ${
           lineDeliveryStates.length || activeOrderDispatches.length || orderFinRec?.supplierId || o.supplier
@@ -356,7 +366,7 @@ export function openOrderDetailModalUnified(ctx, orderId, { onEdit, onMessage } 
         }
 
         <div class="toolbar">
-          ${contactActionsHtml({ phone: o.displayPhone || o.phone, name: o.customerName, canMessage: canSms, address: o.address, primaryCall: true })}
+          ${String(o.displayPhone || o.phone || '').trim() === '***' ? '' : contactActionsHtml({ phone: o.displayPhone || o.phone, name: o.customerName, canMessage: canSms, address: String(o.address || '').trim() === '***' ? '' : o.address, primaryCall: true })}
           ${canSms ? '<button type="button" class="btn btn-sm" id="od-msg-center">💬 پیام با قالب</button>' : ''}
         </div>
 

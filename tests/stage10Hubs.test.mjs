@@ -231,10 +231,14 @@ test('Stage 10.2: Settings Hub categories respect RBAC and tools/dataBackup rend
   assert.ok(toolsAdminRoot.innerHTML.includes('data-settings-hub="1"'));
   assert.ok(toolsAdminRoot.innerHTML.includes('id="tools-telefonchy-btn"'));
 
-  // Accountant cannot access admin tools view
+  // Accountant sees only personal appearance & read-only identity (zero admin cards)
   const toolsAccRoot = createHostNode();
   await renderToolsView(toolsAccRoot, makeCtx('accountant', state));
-  assert.ok(toolsAccRoot.innerHTML.includes('محدود است'));
+  assert.ok(toolsAccRoot.innerHTML.includes('data-tool-card="appearance"'));
+  assert.ok(toolsAccRoot.innerHTML.includes('id="role-readonly-in"'));
+  assert.equal(toolsAccRoot.innerHTML.includes('data-tool-card="perms"'), false);
+  assert.equal(toolsAccRoot.innerHTML.includes('data-tool-card="carriers"'), false);
+  assert.equal(toolsAccRoot.innerHTML.includes('id="tools-telefonchy-btn"'), false);
 
   // Accountant dataBackup sees unified hub without advanced card
   const dataAccRoot = createHostNode();

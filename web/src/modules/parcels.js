@@ -622,7 +622,12 @@ export function openReceiptImportModal(ctx) {
                       ${r.originalName && r.originalName !== (r.cleanName || r.name) ? `<div class="small muted">نام اصلی: ${esc(r.originalName)}</div>` : ''}
                       ${r.readStatus === 'مشکوک' && r.readReasons?.length ? `<div class="small muted">⚠️ ${esc(r.readReasons.join(' · '))}</div>` : ''}
                       <div class="mono ltr small">${esc(r.barcode)}</div>
-                      ${r.cust || r.phone ? `<div class="small muted">${r.cust ? `کد: ${esc(r.cust)}` : ''}${r.cust && r.phone ? ' · ' : ''}${r.phone ? `موبایل: <span class="ltr">${esc(r.phone)}</span>` : ''}</div>` : ''}
+                      ${(() => {
+                        const safePhone = String(r.phone || '').trim() === '***' ? '' : r.phone;
+                        return r.cust || safePhone
+                          ? `<div class="small muted">${r.cust ? `کد: ${esc(r.cust)}` : ''}${r.cust && safePhone ? ' · ' : ''}${safePhone ? `موبایل: <span class="ltr">${esc(safePhone)}</span>` : ''}</div>`
+                          : '';
+                      })()}
                       ${r.matchReason ? `<div class="small muted">${esc(r.matchReason)}</div>` : ''}
                       ${snapFn && r.matchedOrderId ? `<div class="rcp-snap-box mt-1"><img class="rcp-snap" data-snap-bc="${esc(r.barcode)}" alt="عکس ردیف از PDF" hidden /></div>` : ''}
                     </div>

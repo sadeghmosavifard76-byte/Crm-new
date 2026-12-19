@@ -14,6 +14,7 @@ import { esc, cleanText, uid, ROLE_PRESETS, can, sessionStore } from '../core/se
 import { faNumber } from '../core/jalali.js';
 import { ordersMetaRepo } from '../core/ordersEngine.js';
 import { getActiveAdapter } from '../services/backendAdapter.js';
+import { pushAccountPermissions } from '../services/accountPerms.js';
 import { openDialog, showToast } from '../ui/feedback.js';
 import { accRepo } from '../core/accountingEngine.js';
 import { getCarriersList, validateTrackingTemplate, isBuiltInCarrierId } from '../core/carriers.js';
@@ -23,6 +24,15 @@ import { renderUnifiedSettingsHeaderHtml, bindUnifiedSettingsHeaderEvents } from
 
 const openToolCards = new Set(['perms']);
 let pendingScrollCard = '';
+
+function validateMemberName(raw) {
+  const trimmed = cleanText(String(raw ?? '').replace(/\s+/g, ' '), 60);
+  if (!trimmed) return { ok: false, error: 'نام همکار نمی‌تواند خالی باشد.', value: '' };
+  if (!/[\p{L}]/u.test(trimmed)) {
+    return { ok: false, error: 'نام همکار باید شامل حروف باشد و فقط عدد یا علامت نباشد.', value: '' };
+  }
+  return { ok: true, error: '', value: trimmed };
+}
 
 export function openToolsCard(cardKey) {
   if (!cardKey) return;
@@ -358,6 +368,7 @@ function openUserPermsModal(ctx, user) {
   let draftPerms = getUserEffectivePerms(user);
   let searchQuery = '';
   let deleteArmed = false;
+  let saveArmed = false;
   const openDetails = new Set();
 
   const otherUsers = (state.users || []).filter((u) => u.id !== user.id);
@@ -403,6 +414,10 @@ function openUserPermsModal(ctx, user) {
                 <label for="up-email">ایمیل (اختیاری)</label>
                 <input class="input ltr" id="up-email" value="${esc(draftEmail)}" placeholder="staff@domain.ir" />
               </div>
+            </div>
+            <div class="perm-summary-strip" aria-live="polite">
+              <span class="pill pill-gold">✅ ${faNumber(draftPerms.size)} دسترسی فعال</span>
+              <span class="small muted">${draftPriv ? '🔒 همراه با اطلاعات خصوصی' : '🌐 فقط بخش‌های عمومی'}</span>
             </div>
 
             <!-- دکمه‌های آماده -->
@@ -488,7 +503,13 @@ function openUserPermsModal(ctx, user) {
                               <span aria-hidden="true">${sec.icon}</span>
                               <span>${esc(sec.title)}</span>
                             </span>
-                            <span class="perm-sec-status ${level === -1 ? 'is-custom' : level > 0 ? 'is-on' : ''}">${esc(statusText)}</span>
+                            <div class="perm-sec-head-end">
+                              <div class="perm-bulk-btns" role="group" aria-label="انتخاب سریع ${esc(sec.title)}">
+                                <button type="button" class="perm-bulk-btn" data-sec-all="${esc(sec.id)}">همه</button>
+                                <button type="button" class="perm-bulk-btn" data-sec-none="${esc(sec.id)}">هیچ</button>
+                              </div>
+                              <span class="perm-sec-status ${level === -1 ? 'is-custom' : level > 0 ? 'is-on' : ''}">${esc(statusText)}</span>
+                            </div>
                           </div>
 
                           <div class="perm-seg-grid ${sec.simple ? 'is-simple' : ''}">
@@ -522,14 +543,18 @@ function openUserPermsModal(ctx, user) {
                                       .map((it) => {
                                         const checked = !lockedByPriv && draftPerms.has(it.key);
                                         return `
-                                          <label class="tool-toggle">
+                                          <label class="tool-toggle perm-item-toggle">
                                             <span>${esc(it.label)}</span>
-                                            <input
-                                              type="checkbox"
-                                              data-item-sec="${esc(sec.id)}"
-                                              data-item-key="${esc(it.key)}"
-                                              ${checked ? 'checked' : ''}
-                                            />
+                                            <span class="perm-switch-wrap">
+                                              <input
+                                                type="checkbox"
+                                                class="perm-item-chk"
+                                                data-item-sec="${esc(sec.id)}"
+                                                data-item-key="${esc(it.key)}"
+                                                ${checked ? 'checked' : ''}
+                                              />
+                                              <span class="perm-switch-ui" aria-hidden="true"></span>
+                                            </span>
                                           </label>`;
                                       })
                                       .join('')}
@@ -545,10 +570,18 @@ function openUserPermsModal(ctx, user) {
             </div>
           </div>
 
+          ${
+            saveArmed
+              ? `<div class="perm-confirm-bar" role="alert">
+                   <span>آیا از ذخیره <strong>${faNumber(draftPerms.size)} دسترسی فعال</strong> برای «${esc(cleanText(draftName, 60) || user.name)}» مطمئن هستید؟</span>
+                 </div>`
+              : ''
+          }
+
           <!-- نوار ثابت پایین: ذخیره، انصراف، حذف عضو -->
           <div class="perm-ed-footer">
-            <button type="button" class="btn btn-primary btn-lg-eq" id="up-save">ذخیره</button>
-            <button type="button" class="btn btn-lg-eq" id="up-cancel">انصراف</button>
+            <button type="button" class="btn btn-primary btn-lg-eq" id="up-save">${saveArmed ? 'تأیید و ذخیره' : 'ذخیره'}</button>
+            <button type="button" class="btn btn-lg-eq" id="up-cancel">${saveArmed ? 'بازگشت' : 'انصراف'}</button>
             <button type="button" class="btn btn-danger btn-lg-eq" id="up-delete">${deleteArmed ? 'تأیید حذف؟' : 'حذف عضو'}</button>
           </div>
         `;
@@ -630,6 +663,32 @@ function openUserPermsModal(ctx, user) {
           renderEditor();
         });
 
+        // دکمه‌های «همه» و «هیچ» بالای هر گروه
+        editorRoot.querySelectorAll('[data-sec-all]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const sec = PERM_SECTIONS.find((s) => s.id === btn.dataset.secAll);
+            if (!sec) return;
+            if (sec.isPrivate && !draftPriv) {
+              draftPriv = true;
+              draftPerms.add('priv.view');
+            }
+            for (const it of sec.items) draftPerms.add(it.key);
+            deleteArmed = false;
+            saveArmed = false;
+            renderEditor();
+          });
+        });
+        editorRoot.querySelectorAll('[data-sec-none]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const sec = PERM_SECTIONS.find((s) => s.id === btn.dataset.secNone);
+            if (!sec) return;
+            for (const it of sec.items) draftPerms.delete(it.key);
+            deleteArmed = false;
+            saveArmed = false;
+            renderEditor();
+          });
+        });
+
         // انتخاب سطح هر بخش
         editorRoot.querySelectorAll('[data-sec-id][data-sec-lvl]').forEach((btn) => {
           btn.addEventListener('click', () => {
@@ -642,6 +701,7 @@ function openUserPermsModal(ctx, user) {
             }
             setSectionLevel(sec, draftPerms, lvl);
             deleteArmed = false;
+            saveArmed = false;
             renderEditor();
           });
         });
@@ -657,6 +717,7 @@ function openUserPermsModal(ctx, user) {
             if (cb.checked) draftPerms.add(cb.dataset.itemKey);
             else draftPerms.delete(cb.dataset.itemKey);
             deleteArmed = false;
+            saveArmed = false;
             renderEditor();
           });
         });
@@ -670,11 +731,19 @@ function openUserPermsModal(ctx, user) {
         });
 
         // دکمه‌های ثابت پایین
-        editorRoot.querySelector('#up-cancel')?.addEventListener('click', close);
+        editorRoot.querySelector('#up-cancel')?.addEventListener('click', () => {
+          if (saveArmed) {
+            saveArmed = false;
+            renderEditor();
+            return;
+          }
+          close();
+        });
 
         editorRoot.querySelector('#up-delete')?.addEventListener('click', () => {
           if (!deleteArmed) {
             deleteArmed = true;
+            saveArmed = false;
             renderEditor();
             return;
           }
@@ -687,7 +756,19 @@ function openUserPermsModal(ctx, user) {
         });
 
         editorRoot.querySelector('#up-save')?.addEventListener('click', () => {
-          const finalName = cleanText(draftName, 60) || user.name || 'همکار';
+          const checkName = validateMemberName(draftName);
+          if (!checkName.ok) {
+            showToast(checkName.error, 'bad');
+            editorRoot.querySelector('#up-name')?.focus();
+            return;
+          }
+          if (!saveArmed) {
+            saveArmed = true;
+            deleteArmed = false;
+            renderEditor();
+            return;
+          }
+          const finalName = checkName.value;
           const finalJob = cleanText(draftJob, 60) || getUserJobLabel(user);
           const finalEmail = cleanText(draftEmail, 120).toLowerCase();
 
@@ -720,7 +801,17 @@ function openUserPermsModal(ctx, user) {
           getActiveAdapter().saveTeamUsers?.(ctx.store.getState().users).catch(() => {});
 
           close();
-          showToast('دسترسی‌های عضو با موفقیت ذخیره شد.', 'ok');
+          showToast('دسترسی‌ها ذخیره شد؛ در حال اعمال روی حساب سرور…', 'ok');
+          if (sessionStore.isAuthenticated()) {
+            const saved = (ctx.store.getState().users || []).find((x) => x.id === user.id);
+            pushAccountPermissions(ctx.store, saved).then((r) => {
+              if (r.ok) showToast(r.skipped ? 'این حساب مدیر است و محدودیتی ندارد.' : 'دسترسی دقیق روی سرور اعمال شد؛ همکار با ورود بعدی آن را می‌بیند.', 'ok');
+              else if (r.reason === 'no_email') showToast('برای اعمال روی سرور، ایمیل همکار باید ثبت باشد.', 'warn');
+              else if (r.reason === 'no_account') showToast('حساب سرور با این ایمیل پیدا نشد؛ ابتدا در «اعضا و دسترسی‌ها» حساب سرور بسازید.', 'warn');
+              else if (r.reason === 'admin_preset_needs_server_role') showToast('برای مدیر کل، نقش را در سرور روی «مدیر» بگذارید.', 'warn');
+              else showToast('اعمال روی سرور انجام نشد؛ اتصال را بررسی کنید.', 'bad');
+            });
+          }
         });
       };
 
@@ -805,12 +896,67 @@ export async function renderToolsView(root, ctx) {
   const isAuthed = sessionStore.isAuthenticated();
   const isAdmin = role?.role === 'admin' || Boolean(role?.isAdmin) || can(role, 'admin.roles');
   if (role && !isAdmin) {
+    const savedTheme = readSavedThemePrefs();
+    const curPresetId = state.settings?.themePreset || savedTheme.preset || 'burgundy';
+    const curPresetLabel =
+      curPresetId === 'custom'
+        ? 'رنگ دلخواه'
+        : THEME_PRESETS[curPresetId]?.label || 'زرشکی امپراطور';
+    const displayOpName = isAuthed
+      ? (sessionStore.getUser()?.name || state.settings.operatorName || 'همکار')
+      : (state.settings.operatorName || 'همکار');
+
     root.innerHTML = `
-      <section class="panel empty-state">
-        <strong>🔒 دسترسی به تیم و تنظیمات محدود است</strong>
-        <p class="small muted">این بخش فقط برای مدیر کل قابل مشاهده است.</p>
-      </section>
+      ${renderUnifiedSettingsHeaderHtml({ activeRoute: 'tools', activeCard: 'appearance', role })}
+      <div class="tools-stack">
+        <details class="tool-acc" data-tool-card="appearance" open>
+          <summary class="tool-acc-head">
+            <span class="tool-acc-title">
+              <span class="tool-acc-icon" aria-hidden="true">🎨</span>
+              <span>ظاهر، رنگ تم و انیمیشن سه‌بعدی</span>
+              <span class="settings-scope-badge is-personal">فقط برای حساب شما</span>
+            </span>
+            <span class="tool-acc-end">
+              <span class="tool-status">${esc(curPresetLabel)}</span>
+              <span class="tool-acc-chev" aria-hidden="true">▾</span>
+            </span>
+          </summary>
+          <div class="tool-acc-body" id="tools-appearance-body">
+            ${buildAppearanceMarkup(state.settings)}
+          </div>
+        </details>
+
+        <details class="tool-acc" data-tool-card="role" open>
+          <summary class="tool-acc-head">
+            <span class="tool-acc-title">
+              <span class="tool-acc-icon" aria-hidden="true">👤</span>
+              <span>نام و نقش شما</span>
+              <span class="settings-scope-badge is-personal">فقط‌خواندنی</span>
+            </span>
+            <span class="tool-acc-end">
+              <span class="tool-status">${esc(displayOpName)} · ${esc(role.label || 'همکار')}</span>
+              <span class="tool-acc-chev" aria-hidden="true">▾</span>
+            </span>
+          </summary>
+          <div class="tool-acc-body">
+            <div class="field">
+              <label for="op-name-in">نام شما</label>
+              <input class="input" id="op-name-in" value="${esc(displayOpName)}" readonly aria-readonly="true" />
+            </div>
+            <div class="field">
+              <label for="role-readonly-in">نقش شما</label>
+              <input class="input" id="role-readonly-in" value="${esc(role.label || 'همکار')}" readonly aria-readonly="true" />
+            </div>
+            <p class="small muted">تنظیمات مدیریتی فروشگاه و همگام‌سازی خودکار توسط مدیر مدیریت می‌شود.</p>
+          </div>
+        </details>
+      </div>
     `;
+    bindUnifiedSettingsHeaderEvents(root, ctx, 'tools');
+    bindAppearanceControls({
+      container: root.querySelector('#tools-appearance-body'),
+      ctx,
+    });
     return;
   }
   const alerts = state.settings.alerts || { enabled: true, sound: true, showUnshipped: true, showMissed: true, showBirthdays: true };
@@ -878,6 +1024,7 @@ export async function renderToolsView(root, ctx) {
                       isMemberAdmin
                   );
                   const secCount = countUserActiveSections(u);
+                  const activePermCount = isMemberAdmin ? 0 : getUserEffectivePerms(u).size;
                   const jobLabel = getUserJobLabel(u);
                   const activeDelCount = allDelegations.filter((d) => {
                     if (!d || (d.status !== 'active' && d.status !== 'pending_activation')) return false;
@@ -900,6 +1047,9 @@ export async function renderToolsView(root, ctx) {
                           ${isSelf ? '<span class="pill pill-info">شما</span>' : ''}
                           ${u.active === false ? '<span class="pill pill-bad">غیرفعال</span>' : ''}
                         </div>
+                        <div class="member-perm-summary small muted">
+                          ${isMemberAdmin ? 'همه دسترسی‌ها فعال' : `${faNumber(activePermCount)} دسترسی فعال · ${faNumber(secCount)} بخش`}
+                        </div>
                         ${u.email ? `<div class="member-email ltr">${esc(u.email)}</div>` : ''}
                       </div>
 
@@ -908,7 +1058,7 @@ export async function renderToolsView(root, ctx) {
                           isMemberAdmin
                             ? '<span class="pill pill-gold">👑 مدیر کل · همه‌چیز</span>'
                             : `
-                              <span class="pill pill-muted">${faNumber(secCount)} بخش</span>
+                              <span class="pill pill-muted">${faNumber(activePermCount)} دسترسی فعال</span>
                               <span class="pill ${hasPriv ? 'pill-gold' : 'pill-muted'}">${hasPriv ? '🔒 خصوصی' : '🌐 فقط عمومی'}</span>
                               ${activeDelCount > 0 ? `<span class="pill pill-info">👥 ${faNumber(activeDelCount)} تفویض فعال</span>` : ''}
                             `
@@ -995,7 +1145,8 @@ export async function renderToolsView(root, ctx) {
         <div class="tool-acc-body">
           <div class="field">
             <label for="op-name-in">نام شما (در ثبت سفارش و تماس نشان داده می‌شود)</label>
-            <input class="input" id="op-name-in" value="${esc(state.settings.operatorName || '')}" />
+            <input class="input" id="op-name-in" value="${esc(isAuthed ? (sessionStore.getUser()?.name || state.settings.operatorName || '') : (state.settings.operatorName || ''))}" ${isAuthed ? 'readonly aria-readonly="true"' : ''} />
+            ${isAuthed ? '<span class="small muted">در حالت متصل به سرور، نام شما همان نام حساب کاربری است و فقط مدیر آن را تغییر می‌دهد.</span>' : ''}
           </div>
           <div class="field">
             <label for="role-select">نقش فعال شما</label>
@@ -1061,6 +1212,7 @@ export async function renderToolsView(root, ctx) {
           <span class="tool-acc-title">
             <span class="tool-acc-icon" aria-hidden="true">🎨</span>
             <span>ظاهر، رنگ تم و انیمیشن سه‌بعدی</span>
+            <span class="settings-scope-badge is-personal">فقط برای حساب شما</span>
           </span>
           <span class="tool-acc-end">
             <span class="tool-status">${esc(curPresetLabel)}</span>
@@ -1079,6 +1231,7 @@ export async function renderToolsView(root, ctx) {
           <span class="tool-acc-title">
             <span class="tool-acc-icon" aria-hidden="true">📝</span>
             <span>قالب‌های پیام آماده</span>
+            <span class="settings-scope-badge is-team">برای همه‌ی تیم</span>
           </span>
           <span class="tool-acc-end">
             <span class="tool-status">${faNumber(state.templates.length)} قالب</span>
@@ -1123,6 +1276,7 @@ export async function renderToolsView(root, ctx) {
           <span class="tool-acc-title">
             <span class="tool-acc-icon" aria-hidden="true">📋</span>
             <span>فهرست‌های پایه فروشگاه</span>
+            <span class="settings-scope-badge is-team">برای همه‌ی تیم</span>
           </span>
           <span class="tool-acc-end">
             <span class="tool-status">${faNumber(state.lists.sellers.length)} فروشنده · ${faNumber(state.lists.colors.length)} رنگ</span>
@@ -1156,6 +1310,7 @@ export async function renderToolsView(root, ctx) {
           <span class="tool-acc-title">
             <span class="tool-acc-icon" aria-hidden="true">🔔</span>
             <span>هشدارها و دکمه سریع</span>
+            <span class="settings-scope-badge is-team">برای همه‌ی تیم</span>
           </span>
           <span class="tool-acc-end">
             <span class="tool-status ${alerts.enabled ? 'ok' : ''}">
@@ -1204,6 +1359,7 @@ export async function renderToolsView(root, ctx) {
           <span class="tool-acc-title">
             <span class="tool-acc-icon" aria-hidden="true">🔗</span>
             <span>اتصالات، شرکت‌های ارسال و تلفنچی</span>
+            <span class="settings-scope-badge is-team">برای همه‌ی تیم</span>
           </span>
           <span class="tool-acc-end">
             <span class="tool-status">${faNumber(enabledCnt)} شرکت فعال</span>
@@ -1343,7 +1499,18 @@ export async function renderToolsView(root, ctx) {
 
   // نام و نقش فعال
   root.querySelector('#save-identity-btn')?.addEventListener('click', () => {
-    const opName = cleanText(root.querySelector('#op-name-in').value, 60) || 'کاربر';
+    let opName = '';
+    if (sessionStore.isAuthenticated() && sessionStore.getUser()?.name) {
+      opName = cleanText(sessionStore.getUser().name, 60);
+    } else {
+      const checkName = validateMemberName(root.querySelector('#op-name-in')?.value || '');
+      if (!checkName.ok) {
+        showToast(checkName.error, 'bad');
+        root.querySelector('#op-name-in')?.focus();
+        return;
+      }
+      opName = checkName.value;
+    }
     const roleKey = root.querySelector('#role-select').value;
     ctx.store.update((s) => {
       s.settings.operatorName = opName;
@@ -1388,12 +1555,13 @@ export async function renderToolsView(root, ctx) {
         body.querySelector('#usr-form')?.addEventListener('submit', (e) => {
           e.preventDefault();
           if (submitting) return;
-          const name = cleanText(body.querySelector('#uf-name').value, 60);
-          if (!name) {
-            showToast('نام عضو الزامی است.', 'bad');
+          const checkName = validateMemberName(body.querySelector('#uf-name')?.value || '');
+          if (!checkName.ok) {
+            showToast(checkName.error, 'bad');
             body.querySelector('#uf-name')?.focus();
             return;
           }
+          const name = checkName.value;
           submitting = true;
           const submitBtn = body.querySelector('#usr-form button[type="submit"]');
           if (submitBtn) submitBtn.disabled = true;
