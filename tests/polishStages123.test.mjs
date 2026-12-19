@@ -216,15 +216,46 @@ test('Stage 3: Sales Funnel computes stages, conversion rate, churn side bucket,
   assert.ok(built.html.includes('<svg class="sf-bar-svg"'));
   assert.equal(built.html.includes('style='), false);
 
-  // Contacts tab hides funnel when customers.view is missing
+  // User with crm.view + crm.create (NO customers.view) sees My Queue with call-only cards and zero profile leaks
   const noCusCtx = makeCtx('operator', {
     isAdmin: false,
     permissions: ['crm.view', 'crm.create'],
   });
+  noCusCtx.state.orders = [
+    {
+      id: 'o9',
+      code: 1099,
+      customerName: 'مریم آزمون',
+      phone: '09129998877',
+      product: 'کیف مجلسی',
+      amount: 3500000,
+      status: 'pending',
+      date: '1405/03/01',
+      archived: false,
+    },
+  ];
+  noCusCtx.state.calls = [
+    { id: 'c9', phone: '09129998877', customerName: 'مریم آزمون', date: '1405/03/02', result: 'عدم پاسخ', topic: 'پیگیری' },
+  ];
   const noCusHost = createHost();
-  renderContactsView(noCusHost, noCusCtx, { mode: 'crm' });
+  renderContactsView(noCusHost, noCusCtx, { mode: 'crm', initialTab: 'calls' });
+  assert.equal(noCusHost.innerHTML.includes('دسترسی به اطلاعات مشتری و تماس محدود است'), false);
+  assert.ok(noCusHost.innerHTML.includes('data-ksub="calls"'));
+  assert.ok(noCusHost.innerHTML.includes('op-card-callonly'));
+  assert.ok(noCusHost.innerHTML.includes('📞 تماس'));
+  assert.ok(noCusHost.innerHTML.includes('📝 ثبت گزارش'));
+  assert.equal(noCusHost.innerHTML.includes('data-ksub="cards"'), false);
   assert.equal(noCusHost.innerHTML.includes('data-ksub="funnel"'), false);
   assert.equal(noCusHost.innerHTML.includes('data-mob-ksub="funnel"'), false);
+  assert.equal(noCusHost.innerHTML.includes('data-open-profile'), false);
+  assert.equal(noCusHost.innerHTML.includes('data-ws-nav="customers"'), false);
+  assert.equal(noCusHost.innerHTML.includes('تومان'), false);
+
+  // Also verify Stage 1 live-call security guard is present in server/server.mjs
+  const srvSrc = fs.readFileSync('server/server.mjs', 'utf8');
+  assert.ok(srvSrc.includes("دسترسی تماس زنده برای حساب شما فعال نیست."));
+  assert.ok(srvSrc.includes("!canRole(user, 'calls', 'view')"));
+  assert.ok(srvSrc.includes("!canRole(user, 'customers', 'view')"));
 
   // Admin sees 3 primary tabs (صف من | مشتریان | قیف فروش) + بیشتر ▾ and new queue controls
   const adminHost = createHost();

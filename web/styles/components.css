@@ -10250,4 +10250,20 @@ input[type="search"].input::placeholder,
   }
 }
 
+/* کارت ساده‌ی صف برای کاربری که crm.view دارد ولی customers.view ندارد */
+.op-card-callonly {
+  justify-content: space-between;
+  gap: 10px;
+}
+.op-callonly-acts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.op-callonly-acts .btn {
+  min-height: 44px;
+  justify-content: center;
+}
+
+
 

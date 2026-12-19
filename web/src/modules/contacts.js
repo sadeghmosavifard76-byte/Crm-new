@@ -80,14 +80,53 @@ const TODAY_QUEUE_BUCKETS = new Set(['promise_today', 'reminder', 'birthday']);
 let queueFastFilter = 'all'; // 'all' | 'urgent' | 'today'
 let queueSearchQuery = '';
 
-function renderQueueTableRowHtml(row, { canCreateCall = true, canMessage = true } = {}) {
+function renderCallOnlyQueueCardHtml(row, { canCreateCall = true } = {}) {
+  const primary = row.primaryReason;
+  const phone = String(row.phone || '');
+  const displayPhone = formatDisplayPhone(phone);
+  const telHref = displayPhone ? `tel:${displayPhone.replace(/[^+\d]/g, '')}` : '';
+  const name = String(row.name || 'مخاطب');
+  const toneClass =
+    primary?.tone === 'bad'
+      ? 'is-bad'
+      : primary?.tone === 'warn'
+        ? 'is-warn'
+        : primary?.tone === 'gold'
+          ? 'is-gold'
+          : 'is-info';
+
+  return `
+    <article class="op-card op-card-callonly ${toneClass}" data-op-phone="${esc(phone)}">
+      <div class="op-card-ident min-w-0">
+        <div class="op-line-1">
+          <strong class="op-card-name">${esc(name)}</strong>
+          ${primary ? `<span class="pill pill-${esc(primary.tone)}">${esc(primary.label)}</span>` : ''}
+        </div>
+        <div class="small muted ltr mono">${esc(displayPhone || '—')}</div>
+        ${primary?.text ? `<div class="op-reason-line small">${esc(primary.text)}</div>` : ''}
+      </div>
+      <div class="op-callonly-acts">
+        ${telHref ? `<a class="btn btn-primary op-act-btn" href="${esc(telHref)}">📞 تماس</a>` : ''}
+        ${
+          canCreateCall
+            ? `<button type="button" class="btn btn-gold op-act-btn" data-q-log="${esc(phone)}" data-q-name="${esc(name)}" data-q-topic="${esc(primary?.suggestedTopic || 'پیگیری سفارش و ارسال')}">📝 ثبت گزارش</button>`
+            : ''
+        }
+      </div>
+    </article>
+  `;
+}
+
+function renderQueueTableRowHtml(row, { canCreateCall = true, canMessage = true, canCus = true } = {}) {
   const p = row.profile;
   const primary = row.primaryReason;
   const isTf = row.isTelefonchy || row.vias?.includes('telefonchy');
+  const displayPhone = formatDisplayPhone(row.phone);
+  const telHref = displayPhone ? `tel:${displayPhone.replace(/[^+\d]/g, '')}` : '';
   return `<tr data-op-row="${esc(row.phone)}">
     <td>
       <strong>${esc(row.name)}</strong>
-      <div class="small muted ltr">${esc(formatDisplayPhone(row.phone))}</div>
+      <div class="small muted ltr">${esc(displayPhone)}</div>
     </td>
     <td>
       <div class="toolbar gap-xs">
@@ -96,25 +135,38 @@ function renderQueueTableRowHtml(row, { canCreateCall = true, canMessage = true 
       </div>
       ${primary?.text ? `<div class="small muted mt-1">${esc(primary.text)}</div>` : ''}
     </td>
-    <td class="col-hide-sm small">
-      ${p?.orders?.[0] ? `#${faNumber(p.orders[0].stableCode)} ${esc(p.orders[0].product)}` : '—'}
-    </td>
+    ${
+      canCus
+        ? `<td class="col-hide-sm small">
+            ${p?.orders?.[0] ? `#${faNumber(p.orders[0].stableCode)} ${esc(p.orders[0].product)}` : '—'}
+          </td>`
+        : ''
+    }
     <td>
       <div class="toolbar gap-xs">
-        ${contactActionsHtml({ phone: formatDisplayPhone(row.phone), name: row.name, canMessage, compact: true })}
         ${
-          canCreateCall
-            ? `<button type="button" class="btn btn-xs op-outcome-btn is-ok" data-op-outcome="answered" data-op-phone="${esc(row.phone)}" data-op-name="${esc(row.name)}" data-op-topic="${esc(primary?.suggestedTopic || 'پیگیری سفارش')}">✓</button>
-               <button type="button" class="btn btn-xs op-outcome-btn is-bad" data-op-outcome="no_answer" data-op-phone="${esc(row.phone)}" data-op-name="${esc(row.name)}" data-op-topic="${esc(primary?.suggestedTopic || 'پیگیری سفارش')}">📵</button>`
-            : ''
+          canCus
+            ? `${contactActionsHtml({ phone: displayPhone, name: row.name, canMessage, compact: true })}
+               ${
+                 canCreateCall
+                   ? `<button type="button" class="btn btn-xs op-outcome-btn is-ok" data-op-outcome="answered" data-op-phone="${esc(row.phone)}" data-op-name="${esc(row.name)}" data-op-topic="${esc(primary?.suggestedTopic || 'پیگیری سفارش')}">✓</button>
+                      <button type="button" class="btn btn-xs op-outcome-btn is-bad" data-op-outcome="no_answer" data-op-phone="${esc(row.phone)}" data-op-name="${esc(row.name)}" data-op-topic="${esc(primary?.suggestedTopic || 'پیگیری سفارش')}">📵</button>`
+                   : ''
+               }
+               <button type="button" class="btn btn-sm btn-primary" data-open-profile="${esc(row.phone)}">پروفایل</button>`
+            : `${telHref ? `<a class="btn btn-sm btn-primary" href="${esc(telHref)}">📞 تماس</a>` : ''}
+               ${
+                 canCreateCall
+                   ? `<button type="button" class="btn btn-sm btn-gold" data-q-log="${esc(row.phone)}" data-q-name="${esc(row.name)}" data-q-topic="${esc(primary?.suggestedTopic || 'پیگیری سفارش')}">📝 ثبت گزارش</button>`
+                   : ''
+               }`
         }
-        <button type="button" class="btn btn-sm btn-primary" data-open-profile="${esc(row.phone)}">پروفایل</button>
       </div>
     </td>
   </tr>`;
 }
 
-function renderUnifiedQueueTab(state, role, unified, profiles) {
+function renderUnifiedQueueTab(state, role, unified, profiles, { canCus = true } = {}) {
   const canCreateCall = Boolean(role?.isAdmin) || hasPermission(role, 'crm.create');
   const canMessage = Boolean(role?.isAdmin) || hasPermission(role, 'orders.message') || hasPermission(role, 'o.sms');
   const bucketKey = crmUi.queueBucket || 'all';
@@ -238,7 +290,13 @@ function renderUnifiedQueueTab(state, role, unified, profiles) {
         pagedQueue.length
           ? viewMode === 'c'
             ? `<div class="u-card-grid op-cards-grid" id="crm-queue-container">
-                ${pagedQueue.map((row) => renderOperatorCardHtml(row, { canCreateCall, canMessage })).join('')}
+                ${pagedQueue
+                  .map((row) =>
+                    canCus
+                      ? renderOperatorCardHtml(row, { canCreateCall, canMessage })
+                      : renderCallOnlyQueueCardHtml(row, { canCreateCall })
+                  )
+                  .join('')}
               </div>`
             : `<div class="table-wrap">
                 <table class="data-table u-list-table">
@@ -246,12 +304,12 @@ function renderUnifiedQueueTab(state, role, unified, profiles) {
                     <tr>
                       <th>مشتری</th>
                       <th>دلیل و منبع</th>
-                      <th class="col-hide-sm">آخرین سفارش</th>
+                      ${canCus ? '<th class="col-hide-sm">آخرین سفارش</th>' : ''}
                       <th>اقدام سریع</th>
                     </tr>
                   </thead>
                   <tbody id="crm-queue-container">
-                    ${pagedQueue.map((row) => renderQueueTableRowHtml(row, { canCreateCall, canMessage })).join('')}
+                    ${pagedQueue.map((row) => renderQueueTableRowHtml(row, { canCreateCall, canMessage, canCus })).join('')}
                   </tbody>
                 </table>
               </div>`
@@ -270,7 +328,7 @@ function renderUnifiedQueueTab(state, role, unified, profiles) {
       ${
         pagedCalls.length
           ? `<div class="stack" id="crm-calls-container">
-              ${pagedCalls.map(renderRecentCallCardHtml).join('')}
+              ${pagedCalls.map((c) => renderRecentCallCardHtml(c, { canCus })).join('')}
             </div>
             ${renderLoadMoreFooter({
               buttonId: 'crm-calls-more',
@@ -294,10 +352,16 @@ function renderUnifiedQueueTab(state, role, unified, profiles) {
     profilesByPhone,
     canCreateCall,
     canMessage,
+    canCus,
   };
 }
 
 function normalizeActiveTab(mode, initialTab, canCrm, canCus = true) {
+  if (canCrm && !canCus) {
+    const t = initialTab || crmUi.subTab || 'calls';
+    if (t === 'telefonchy' || t === 'stats' || t === 'import') return t;
+    return 'calls';
+  }
   if (mode === 'customers') {
     const t = initialTab || customersUi.subTab || 'list';
     if (t === 'funnel' && !canCus) return 'list';
@@ -318,17 +382,17 @@ export function renderContactsView(root, ctx, { mode = 'crm', initialTab } = {})
   const canCrm = Boolean(role?.isAdmin) || hasPermission(role, 'crm.view');
   const canCus = Boolean(role?.isAdmin) || hasPermission(role, 'customers.view');
 
-  if (!isPrivateAccessAllowed(ctx.store) || (!canCrm && !canCus)) {
+  if ((!canCrm && !canCus) || (!canCrm && !isPrivateAccessAllowed(ctx.store))) {
     root.innerHTML = `
       <section class="panel empty-state">
         <strong>🔒 دسترسی به اطلاعات مشتری و تماس محدود است</strong>
-        <p class="small muted">دسترسی اطلاعات خصوصی یا مشاهده‌ی مشتریان برای کاربر فعلی فعال نیست.</p>
+        <p class="small muted">دسترسی اطلاعات خصوصی یا مشاهده‌ی تماس‌ها برای کاربر فعلی فعال نیست.</p>
       </section>
     `;
     return;
   }
 
-  const effectiveMode = mode === 'customers' || !canCrm ? 'customers' : 'crm';
+  const effectiveMode = !canCus && canCrm ? 'crm' : mode === 'customers' || !canCrm ? 'customers' : 'crm';
   const activeTab = normalizeActiveTab(effectiveMode, initialTab, canCrm, canCus);
   if (effectiveMode === 'crm') crmUi.subTab = activeTab;
   else if (['list', 'birthdays', 'club', 'sales', 'report', 'notes', 'calls'].includes(activeTab)) {
@@ -361,7 +425,7 @@ export function renderContactsView(root, ctx, { mode = 'crm', initialTab } = {})
 
   if (activeTab === 'calls' && effectiveMode === 'crm') {
     const unified = buildUnifiedContactQueue(profiles, state);
-    const built = renderUnifiedQueueTab(state, role, unified, profiles);
+    const built = renderUnifiedQueueTab(state, role, unified, profiles, { canCus });
     tabBody = built.html;
     crmListCtx = built;
   } else if (activeTab === 'list') {
@@ -419,15 +483,15 @@ export function renderContactsView(root, ctx, { mode = 'crm', initialTab } = {})
   }
 
   const CRM_MORE_TABS = [
-    { key: 'club', icon: '👑', label: 'باشگاه' },
-    { key: 'tastes', icon: '🎨', label: 'سلیقه‌ها' },
-    { key: 'notes', icon: '📝', label: 'یادداشت‌ها' },
-    { key: 'telefonchy', icon: '📞', label: 'تلفنچی' },
-    { key: 'birthdays', icon: '🎂', label: 'تولدها' },
-    { key: 'sales_impact', icon: '💰', label: 'اثر تماس بر فروش' },
-    { key: 'stats', icon: '📊', label: 'آمار تماس' },
-    { key: 'import', icon: '📥', label: 'ورود فایل CRM' },
-  ];
+    { key: 'club', icon: '👑', label: 'باشگاه', show: canCus },
+    { key: 'tastes', icon: '🎨', label: 'سلیقه‌ها', show: canCus },
+    { key: 'notes', icon: '📝', label: 'یادداشت‌ها', show: canCus },
+    { key: 'telefonchy', icon: '📞', label: 'تلفنچی', show: true },
+    { key: 'birthdays', icon: '🎂', label: 'تولدها', show: canCus },
+    { key: 'sales_impact', icon: '💰', label: 'اثر تماس بر فروش', show: canCus },
+    { key: 'stats', icon: '📊', label: 'آمار تماس', show: true },
+    { key: 'import', icon: '📥', label: 'ورود فایل CRM', show: canCus },
+  ].filter((t) => t.show);
 
   const CUS_MORE_TABS = [
     { key: 'club', icon: '👑', label: 'باشگاه', show: true },
@@ -458,15 +522,15 @@ export function renderContactsView(root, ctx, { mode = 'crm', initialTab } = {})
       ? `
         <div class="chip-bar desk-subtabs" id="cus-subtabs" role="tablist">
           <button type="button" class="chip ${activeTab === 'calls' ? 'active' : ''}" data-ksub="calls">صف من</button>
-          <button type="button" class="chip ${activeTab === 'cards' || activeTab === 'list' ? 'active' : ''}" data-ksub="cards">مشتریان</button>
+          ${canCus ? `<button type="button" class="chip ${activeTab === 'cards' || activeTab === 'list' ? 'active' : ''}" data-ksub="cards">مشتریان</button>` : ''}
           ${canCus ? `<button type="button" class="chip ${activeTab === 'funnel' ? 'active' : ''}" data-ksub="funnel">قیف فروش</button>` : ''}
-          <button type="button" class="chip ${activeMore ? 'active' : ''}" id="crm-desk-more-tabs">${activeMore ? esc(activeMore.label) : 'بیشتر'} ▾</button>
+          ${moreList.length ? `<button type="button" class="chip ${activeMore ? 'active' : ''}" id="crm-desk-more-tabs">${activeMore ? esc(activeMore.label) : 'بیشتر'} ▾</button>` : ''}
         </div>
         <div class="mob-subtabs-4" role="tablist">
           <button type="button" class="mob-stab ${activeTab === 'calls' ? 'active' : ''}" data-mob-ksub="calls">صف من</button>
-          <button type="button" class="mob-stab ${activeTab === 'cards' || activeTab === 'list' ? 'active' : ''}" data-mob-ksub="cards">مشتریان</button>
+          ${canCus ? `<button type="button" class="mob-stab ${activeTab === 'cards' || activeTab === 'list' ? 'active' : ''}" data-mob-ksub="cards">مشتریان</button>` : ''}
           ${canCus ? `<button type="button" class="mob-stab ${activeTab === 'funnel' ? 'active' : ''}" data-mob-ksub="funnel">قیف فروش</button>` : ''}
-          <button type="button" class="mob-stab ${activeMore ? 'active' : ''}" id="crm-mob-more-tabs">${activeMore ? esc(activeMore.label) : 'بیشتر'} ▾</button>
+          ${moreList.length ? `<button type="button" class="mob-stab ${activeMore ? 'active' : ''}" id="crm-mob-more-tabs">${activeMore ? esc(activeMore.label) : 'بیشتر'} ▾</button>` : ''}
         </div>`
       : `
         <div class="chip-bar desk-subtabs" id="cus-subtabs" role="tablist">
@@ -484,7 +548,7 @@ export function renderContactsView(root, ctx, { mode = 'crm', initialTab } = {})
 
   root.innerHTML = `
     <div class="ws-link-strip" aria-label="بخش‌های مرتبط">
-      <button type="button" class="ws-link-pill ${effectiveMode === 'customers' ? 'active' : ''}" data-ws-nav="customers">👥 مشتری‌ها</button>
+      ${canCus ? `<button type="button" class="ws-link-pill ${effectiveMode === 'customers' ? 'active' : ''}" data-ws-nav="customers">👥 مشتری‌ها</button>` : ''}
       ${canCrm ? `<button type="button" class="ws-link-pill ${effectiveMode === 'crm' ? 'active' : ''}" data-ws-nav="crm">💬 صف تماس و پیگیری</button>` : ''}
       <button type="button" class="ws-link-pill" data-ws-nav="orders">🛍️ سفارش‌ها</button>
     </div>
@@ -621,14 +685,16 @@ export function renderContactsView(root, ctx, { mode = 'crm', initialTab } = {})
       return;
     }
     if (e.target.closest('button, a, summary')) return;
+    if (!canCus) return;
     const profEl = e.target.closest('[data-open-profile]');
     if (profEl) ctx.actions.openCustomerProfile?.(profEl.dataset.openProfile);
   });
 
-  // دکمه‌های 명시ی پروفایل یا پیام تولد حتی داخل button
+  // دکمه‌های صریح پروفایل یا پیام تولد حتی داخل button
   tabBodyEl?.addEventListener('click', (e) => {
     const profBtn = e.target.closest('button[data-open-profile], tr[data-open-profile]');
     if (profBtn && !e.target.closest('a, .oc-mini-btn')) {
+      if (!canCus) return;
       ctx.actions.openCustomerProfile?.(profBtn.dataset.openProfile);
       return;
     }
@@ -789,10 +855,14 @@ export function renderContactsView(root, ctx, { mode = 'crm', initialTab } = {})
           crmListCtx.viewMode === 'c'
             ? slice
                 .map((row) =>
-                  renderOperatorCardHtml(row, {
-                    canCreateCall: crmListCtx.canCreateCall,
-                    canMessage: crmListCtx.canMessage,
-                  })
+                  crmListCtx.canCus
+                    ? renderOperatorCardHtml(row, {
+                        canCreateCall: crmListCtx.canCreateCall,
+                        canMessage: crmListCtx.canMessage,
+                      })
+                    : renderCallOnlyQueueCardHtml(row, {
+                        canCreateCall: crmListCtx.canCreateCall,
+                      })
                 )
                 .join('')
             : slice
@@ -800,6 +870,7 @@ export function renderContactsView(root, ctx, { mode = 'crm', initialTab } = {})
                   renderQueueTableRowHtml(row, {
                     canCreateCall: crmListCtx.canCreateCall,
                     canMessage: crmListCtx.canMessage,
+                    canCus: crmListCtx.canCus,
                   })
                 )
                 .join('');
@@ -818,7 +889,7 @@ export function renderContactsView(root, ctx, { mode = 'crm', initialTab } = {})
       onAppendSlice: (slice) => {
         root.querySelector('#crm-calls-container')?.insertAdjacentHTML(
           'beforeend',
-          slice.map(renderRecentCallCardHtml).join('')
+          slice.map((c) => renderRecentCallCardHtml(c, { canCus: crmListCtx.canCus })).join('')
         );
       },
     });

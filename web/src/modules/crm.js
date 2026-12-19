@@ -135,16 +135,22 @@ export function setCrmContactsModule(mod) {
 }
 
 export function renderCrmHeaderKebabHtml(role = {}) {
+  const canCus =
+    role.isAdmin ||
+    role.permissions?.includes('*') ||
+    role.permissions?.includes('customers.view');
   const canExport =
-    role.isAdmin ||
-    role.permissions?.includes('*') ||
-    role.permissions?.includes('crm.export_csv') ||
-    role.permissions?.includes('crm.view');
+    canCus &&
+    (role.isAdmin ||
+      role.permissions?.includes('*') ||
+      role.permissions?.includes('crm.export_csv') ||
+      role.permissions?.includes('crm.view'));
   const canDlTpl =
-    role.isAdmin ||
-    role.permissions?.includes('*') ||
-    role.permissions?.includes('crm.download_template') ||
-    role.permissions?.includes('crm.view');
+    canCus &&
+    (role.isAdmin ||
+      role.permissions?.includes('*') ||
+      role.permissions?.includes('crm.download_template') ||
+      role.permissions?.includes('crm.view'));
   return `
     <div class="mob-kebab-menu" id="crm-kebab-menu">
       <button type="button" class="btn btn-sm" id="crm-single-msg-btn">✉️ پیام تکی</button>
@@ -158,11 +164,12 @@ export function renderCrmHeaderKebabHtml(role = {}) {
 
 export function renderCrmView(root, ctx) {
   const role = ctx.store.getRoleState();
-  if (!isPrivateAccessAllowed(ctx.store) || (!role?.isAdmin && !hasPermission(role, 'crm.view'))) {
+  const canCrm = Boolean(role?.isAdmin) || hasPermission(role, 'crm.view');
+  if (!canCrm) {
     root.innerHTML = `
       <section class="panel empty-state">
         <strong>🔒 دسترسی به میز کار CRM و تماس‌ها محدود است</strong>
-        <p class="small muted">دسترسی اطلاعات خصوصی یا مشاهده‌ی تماس‌ها برای کاربر فعلی فعال نیست.</p>
+        <p class="small muted">دسترسی مشاهده‌ی تماس‌ها برای کاربر فعلی فعال نیست.</p>
       </section>
     `;
     return;
@@ -179,7 +186,7 @@ export function renderCrmView(root, ctx) {
   });
 }
 
-export function renderRecentCallCardHtml(c) {
+export function renderRecentCallCardHtml(c, { canCus = true } = {}) {
   const isTf = c?.via === 'telefonchy' || String(c?.topic || '').includes('تلفنچی');
   return `
     <article class="order-card">
@@ -194,9 +201,13 @@ export function renderRecentCallCardHtml(c) {
         </div>
       </div>
       <div class="small"><strong>${esc(c.topic)}:</strong> ${esc(c.summary || 'بدون توضیح')}</div>
-      <div class="order-actions">
-        <button type="button" class="btn btn-sm" data-open-profile="${esc(toCanonicalPhone(c.phone))}">باز کردن پروفایل</button>
-      </div>
+      ${
+        canCus
+          ? `<div class="order-actions">
+              <button type="button" class="btn btn-sm" data-open-profile="${esc(toCanonicalPhone(c.phone))}">باز کردن پروفایل</button>
+            </div>`
+          : ''
+      }
     </article>`;
 }
 

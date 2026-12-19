@@ -1919,6 +1919,16 @@ async function handleLiveApi(req, res, pathname) {
     sendJson(req, res, 403, { error: 'نقش کاربری شما اجازه این کار را ندارد.' });
     return true;
   }
+  // تماس زنده شماره و سوابق مشتری را برمی‌گرداند؛ فقط کسی که واقعاً دسترسی مشتریان/تماس‌ها دارد
+  if (
+    user.role !== 'admin' &&
+    !canRole(user, 'calls', 'view') &&
+    !canRole(user, 'customers', 'view')
+  ) {
+    auditLog.append({ event: 'forbidden_403', actor: user.email, role: user.role, target: pathname, ip: clientIp(req) });
+    sendJson(req, res, 403, { error: 'دسترسی تماس زنده برای حساب شما فعال نیست.' });
+    return true;
+  }
   const url = new URL(req.url || '/', 'http://localhost');
 
   if (pathname === '/api/v1/live/events' && req.method === 'GET') {
