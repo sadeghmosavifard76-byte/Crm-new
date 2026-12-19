@@ -1032,11 +1032,12 @@ async function bootstrap() {
   applyTheme();
 
   let reloginInProgress = false;
-  window.__openLiveProfile = (rawPhone) => {
-    const digits = String(rawPhone || '').replace(/\D+/g, '');
-    if (digits.length < 10) return;
-    if (!sessionStore.isAuthenticated()) return;
-    ctx.actions.openCustomerProfile(digits);
+  window.__openLiveProfile=(raw)=>{
+    if(!sessionStore.isAuthenticated())return;
+    if(raw==='chat')return ctx.actions.openTeamChat?.();
+    if(raw==='unreported')return navigate('crm');
+    const d=String(raw||'').replace(/\D+/g,'');
+    if(d.length>=10)ctx.actions.openCustomerProfile(d);
   };
   sessionStore.onExpired((reason) => {
     try {

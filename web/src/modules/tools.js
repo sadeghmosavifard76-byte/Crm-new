@@ -195,15 +195,14 @@ const PERM_SECTIONS = Object.freeze([
     sectionCodes: ['priv'],
     items: [
       { key: 'crm.view', label: 'مشاهده صف تماس و پیگیری‌ها', level: 1 },
+      { key: 'chat.use', label: 'استفاده از چت تیمی و پشتیبانی', level: 1 },
+      { key: 'crm.create', label: 'ثبت گزارش تماس و یادآوری', level: 3 },
       {
         key: 'crm.view_all',
         label: 'دیدن تماس و گزارش همه‌ی همکاران',
         helper: 'روشن = این همکار تماس‌های همه را می‌بیند. خاموش = فقط مال خودش.',
-        level: 3,
+        level: 4,
       },
-      { key: 'chat.use', label: 'استفاده از چت تیمی و پشتیبانی', level: 1 },
-      { key: 'crm.create', label: 'ثبت گزارش تماس و یادآوری', level: 3 },
-      { key: 'crm.view_all', label: 'دیدن تماس و گزارش همه‌ی همکاران (بدون این، فقط مال خودش)', level: 4 },
     ],
   },
 ]);
@@ -1513,7 +1512,7 @@ export async function renderToolsView(root, ctx) {
                     </div>
 
                     ${
-                      isAdmin && !isSelf
+                      canOpenMemberAccessEditor(role) && !isSelf
                         ? `<button type="button" class="btn btn-gold btn-lg-eq member-edit-btn" data-usr-perms="${esc(u.id)}">ویرایش دسترسی ‹</button>`
                         : ''
                     }

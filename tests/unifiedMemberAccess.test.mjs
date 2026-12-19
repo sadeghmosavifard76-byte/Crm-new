@@ -283,4 +283,16 @@ test('Android outgoing call support compiles structurally with zero Log calls an
   assert.equal(svc.includes('ev.call.operator =='), false, 'must not filter by operator on Android client');
   assert.ok(read('app/src/main/java/com/example/live/LiveNotifications.kt').includes('تماس خروجی'));
   assert.ok(read('app/src/main/java/com/example/live/QuickReportPanel.kt').includes('if (call.isOutbound) "outbound" else "inbound"'));
+  assert.ok(
+    read('app/src/main/java/com/example/live/QuickReportPanel.kt').includes('lookup.restricted -> if (call.isOutbound) "تماس خروجی" else "تماس ورودی"'),
+    'QuickReportPanel restricted title must distinguish outbound vs inbound'
+  );
+  const toolsSrc = read('web/src/modules/tools.js');
+  const viewAllMatches = toolsSrc.match(/key:\s*'crm\.view_all'/g) || [];
+  assert.equal(viewAllMatches.length, 1, 'crm.view_all must appear exactly once in PERM_SECTIONS');
+  assert.equal(
+    read('web/src/modules/contacts.js').includes('فعلاً تماسی به نام شما ثبت نشده.'),
+    true,
+    'My Queue empty state must show scoped message for staff'
+  );
 });

@@ -327,7 +327,9 @@ function renderUnifiedQueueTab(state, role, unified, profiles, { canCus = true }
                   </tbody>
                 </table>
               </div>`
-          : '<div class="empty-state"><strong>عالی! 🎉</strong><span>صف این فیلتر برای امروز خالی است.</span></div>'
+          : !canViewAllCalls && unified.items.length === 0
+            ? '<div class="empty-state"><strong>فعلاً تماسی به نام شما ثبت نشده.</strong></div>'
+            : '<div class="empty-state"><strong>عالی! 🎉</strong><span>صف این فیلتر برای امروز خالی است.</span></div>'
       }
       ${renderLoadMoreFooter({
         buttonId: 'crm-queue-more',

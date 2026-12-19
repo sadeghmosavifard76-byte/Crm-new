@@ -470,7 +470,7 @@ class QuickReportPanel(
         val phoneDisplay = LiveHelpers.formatPhoneFa(call.displayPhone)
         val displayName = when {
             lookup == null -> "در حال دریافت…"
-            lookup.restricted -> "تماس ورودی"
+            lookup.restricted -> if (call.isOutbound) "تماس خروجی" else "تماس ورودی"
             lookup.name.isNotBlank() -> lookup.name
             lookup.found -> "مشتری بدون نام"
             else -> "شماره جدید"

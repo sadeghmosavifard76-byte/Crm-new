@@ -23,9 +23,12 @@ import java.util.concurrent.atomic.AtomicBoolean
 class CallMonitorService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var pollJob: Job? = null
+    private var unreportedJob: Job? = null
     private var apiClient: LiveApiClient? = null
     private var bubbleManager: FloatingBubbleManager? = null
     private var lastSeq: Long = 0L
+    private val seenChatIds = LinkedHashSet<String>()
+    private val notifiedUnreportedIds = LinkedHashSet<String>()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -87,6 +90,8 @@ class CallMonitorService : Service() {
         running.set(false)
         pollJob?.cancel()
         pollJob = null
+        unreportedJob?.cancel()
+        unreportedJob = null
         bubbleManager?.hideAll()
         bubbleManager = null
         serviceScope.cancel()
@@ -132,6 +137,9 @@ class CallMonitorService : Service() {
                             }
                         } else {
                             handleEvents(client, data.items)
+                            if (prevAfter > 0L && data.chatItems.isNotEmpty()) {
+                                handleChatEvents(data.chatItems)
+                            }
                         }
                     }
                     is LiveApiResult.Unauthorized -> {
@@ -159,6 +167,64 @@ class CallMonitorService : Service() {
                     }
                 }
             }
+        }
+        startUnreportedLoopIfNeeded(client)
+    }
+
+    private fun startUnreportedLoopIfNeeded(client: LiveApiClient) {
+        if (unreportedJob?.isActive == true) return
+        unreportedJob = serviceScope.launch {
+            delay(30_000L)
+            while (isActive && LivePrefsStore.isMonitorEnabled(this@CallMonitorService)) {
+                when (val res = client.fetchUnreported()) {
+                    is LiveApiResult.Success -> {
+                        val nowMs = System.currentTimeMillis()
+                        val pending = res.data.filter { call ->
+                            LiveHelpers.shouldNotifyUnreported(call, nowMs, notifiedUnreportedIds)
+                        }
+                        if (pending.isNotEmpty()) {
+                            pending.forEach { rememberBoundedId(notifiedUnreportedIds, it.id) }
+                            LiveNotifications.showUnreportedSummaryNotification(this@CallMonitorService, pending)
+                        }
+                    }
+                    is LiveApiResult.Forbidden -> {
+                        // بیننده مجوز unreported ندارد؛ بدون خطا متوقف شود
+                        return@launch
+                    }
+                    is LiveApiResult.Unauthorized -> {
+                        val msg = "برای ادامه دوباره وارد برنامه شوید"
+                        LivePrefsStore.setLastError(this@CallMonitorService, msg)
+                        LivePrefsStore.clearCredentials(this@CallMonitorService)
+                        LiveNotifications.showStatusError(this@CallMonitorService, msg)
+                        stopMonitoringInternal()
+                        stopSelf()
+                        return@launch
+                    }
+                    is LiveApiResult.HttpError, is LiveApiResult.NetworkError -> {
+                        // در دور بعدی دوباره بررسی می‌شود
+                    }
+                }
+                delay(UNREPORTED_POLL_MS)
+            }
+        }
+    }
+
+    private fun handleChatEvents(chatItems: List<LiveChatEvent>) {
+        for (chat in chatItems) {
+            if (chat.id.isBlank() || seenChatIds.contains(chat.id)) continue
+            rememberBoundedId(seenChatIds, chat.id)
+            LiveNotifications.showChatNotification(this@CallMonitorService, chat)
+        }
+    }
+
+    private fun rememberBoundedId(set: LinkedHashSet<String>, id: String, maxSize: Int = 100) {
+        set.add(id)
+        while (set.size > maxSize) {
+            val it = set.iterator()
+            if (it.hasNext()) {
+                it.next()
+                it.remove()
+            } else break
         }
     }
 
@@ -265,6 +331,8 @@ class CallMonitorService : Service() {
         running.set(false)
         pollJob?.cancel()
         pollJob = null
+        unreportedJob?.cancel()
+        unreportedJob = null
         bubbleManager?.hideAll()
     }
 
@@ -273,6 +341,7 @@ class CallMonitorService : Service() {
         const val ACTION_STOP = "com.example.live.ACTION_STOP"
         const val ACTION_SHOW_PORT_SIP_CALL = "com.example.live.ACTION_SHOW_PORT_SIP_CALL"
         const val EXTRA_PHONE = "extra_phone"
+        private const val UNREPORTED_POLL_MS = 5 * 60_000L
 
         private val running = AtomicBoolean(false)
 

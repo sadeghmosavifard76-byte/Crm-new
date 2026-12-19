@@ -448,6 +448,8 @@ fun EmperorWebView(
     onTopEdgeColorChange: (String) -> Unit = {},
     pendingProfilePhone: String? = null,
     onConsumeProfilePhone: () -> Unit = {},
+    pendingLiveAction: String? = null,
+    onConsumeLiveAction: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -495,6 +497,17 @@ fun EmperorWebView(
                 wv.evaluateJavascript("window.__openLiveProfile && window.__openLiveProfile('$phone')", null)
             }
             onConsumeProfilePhone()
+        }
+    }
+
+    LaunchedEffect(pendingLiveAction, pageReady, webViewRef) {
+        val act = pendingLiveAction ?: return@LaunchedEffect
+        val wv = webViewRef ?: return@LaunchedEffect
+        if (pageReady && (act == "chat" || act == "unreported")) {
+            wv.post {
+                wv.evaluateJavascript("window.__openLiveProfile && window.__openLiveProfile('$act')", null)
+            }
+            onConsumeLiveAction()
         }
     }
 
