@@ -584,7 +584,7 @@ export function renderAnalyticsHubView(root, ctx, engineDeps) {
       <button type="button" class="ws-link-pill active" data-ws-nav="analytics">📊 تحلیل و گزارش‌ها</button>
       ${hasPermission(role, 'accounting.view') ? '<button type="button" class="ws-link-pill" data-ws-nav="accounting">🧮 حسابداری</button>' : ''}
       ${hasPermission(role, 'orders.view') ? '<button type="button" class="ws-link-pill" data-ws-nav="orders">🛍️ سفارش‌ها</button>' : ''}
-      ${hasPermission(role, 'orders.view') ? '<button type="button" class="ws-link-pill" data-ws-nav="products">🛍 محصولات</button>' : ''}
+      ${hasPermission(role, 'accounting.view') ? '<button type="button" class="ws-link-pill" data-ws-nav="products">🛍 محصولات</button>' : ''}
     </div>
 
     <section class="panel pad-sm">

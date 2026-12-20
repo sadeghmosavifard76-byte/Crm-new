@@ -23,11 +23,15 @@ import {
   addCostHistoryEntry,
   addPriceHistoryEntry,
   mergeCatalogItems,
-  previewBulkSupplierCostPct,
-  applyBulkSupplierCostPct,
+  getLastBulkUpdateInfo,
+  undoLastBulkUpdate,
   buildInitialCatalogSuggestions,
   validatePriceInput,
 } from './productsCatalog.js';
+import {
+  openFullProductEditModal,
+  openBulkPriceUpdateModal,
+} from './productsEditModal.js';
 
 const PAGE_SIZE = 30;
 const RANGE_OPTIONS = Object.freeze([
@@ -297,74 +301,6 @@ export function openQuickProductPriceModal(ctx, { initialKey = '', initialName =
   });
 }
 
-function openBulkSupplierModal(ctx, supplierList, onSaved) {
-  const state = ctx.store.getState();
-  const actor = getActor(state);
-  const today = normalizeJalaliDate(toJalaliISO()) || toJalaliISO();
-  const supOpts = supplierList.map((s) => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
-
-  openDialog({
-    title: 'تغییر دسته‌جمعی قیمت خرید تأمین‌کننده',
-    bottomSheet: true,
-    html: `
-      <div class="prod-modal-form">
-        <div class="field">
-          <label for="bk-sup">تأمین‌کننده</label>
-          <select class="select" id="bk-sup">${supOpts || '<option value="">تأمین‌کننده‌ای ثبت نشده</option>'}</select>
-        </div>
-        <div class="field">
-          <label for="bk-pct">درصد تغییر (مثلاً 10 یا -5)</label>
-          <input class="input ltr" id="bk-pct" inputmode="decimal" value="10" />
-        </div>
-        <div class="field">
-          <label for="bk-from">از تاریخ</label>
-          <input class="input ltr" id="bk-from" value="${esc(today)}" />
-        </div>
-        <div id="bk-preview" class="prod-preview-box small muted">برای مشاهده پیش‌نمایش تغییر، تأمین‌کننده و درصد را بررسی کنید.</div>
-        <div class="prod-modal-actions">
-          <button type="button" class="btn btn-primary prod-btn-lg" id="bk-apply" ${supplierList.length ? '' : 'disabled'}>تأیید و اعمال</button>
-        </div>
-      </div>
-    `,
-    onMount(body, close) {
-      const supEl = body.querySelector('#bk-sup');
-      const pctEl = body.querySelector('#bk-pct');
-      const fromEl = body.querySelector('#bk-from');
-      const prevEl = body.querySelector('#bk-preview');
-
-      const refreshPreview = () => {
-        const rows = previewBulkSupplierCostPct(supEl.value, Number(pctEl.value), fromEl.value);
-        if (!rows.length) {
-          prevEl.textContent = 'محصولی با قیمت خرید ثبت‌شده برای این تأمین‌کننده پیدا نشد.';
-          return;
-        }
-        prevEl.innerHTML = `<div class="prod-bulk-list">${rows.slice(0, 15).map((r) => `
-          <div class="prod-bulk-row">
-            <strong>${esc(r.name)}</strong>
-            <span>${esc(fmtShortMoney(r.prevCost))} ← ${esc(fmtShortMoney(r.nextCost))} (${r.deltaPct > 0 ? '+' : ''}${faNumber(r.deltaPct)}٪)</span>
-          </div>`).join('')}</div>
-          ${rows.length > 15 ? `<div class="small muted">و ${faNumber(rows.length - 15)} محصول دیگر...</div>` : ''}`;
-      };
-      supEl.addEventListener('change', refreshPreview);
-      pctEl.addEventListener('input', refreshPreview);
-      fromEl.addEventListener('input', refreshPreview);
-      refreshPreview();
-
-      body.querySelector('#bk-apply')?.addEventListener('click', () => {
-        const pct = Number(pctEl.value);
-        if (!Number.isFinite(pct) || pct === 0) {
-          showToast('درصد معتبر وارد کنید.', 'bad');
-          return;
-        }
-        const res = applyBulkSupplierCostPct(supEl.value, pct, fromEl.value, { actor });
-        showToast(`${faNumber(res.count)} محصول به‌روزرسانی شد.`, res.count ? 'ok' : 'warn');
-        close();
-        if (typeof onSaved === 'function') onSaved();
-      });
-    },
-  });
-}
-
 function openProductDrawer(ctx, prod, { canViewMoney, canEdit, onChanged }) {
   const state = ctx.store.getState();
   const accData = accRepo.getData();
@@ -452,7 +388,10 @@ function openProductDrawer(ctx, prod, { canViewMoney, canEdit, onChanged }) {
         <section class="prod-drawer-sec">
           <div class="prod-sec-head">
             <h4>سفارش‌های اخیر</h4>
-            <button type="button" class="btn btn-sm btn-soft" id="dr-see-orders">دیدن سفارش‌ها</button>
+            <div class="prod-action-row">
+              ${canEdit ? '<button type="button" class="btn btn-sm" id="dr-edit-prod">✏️ ویرایش کامل</button>' : ''}
+              <button type="button" class="btn btn-sm btn-soft" id="dr-see-orders">دیدن سفارش‌ها</button>
+            </div>
           </div>
           ${ordersPreview.length
             ? `<div class="prod-ord-list">${ordersPreview.map((o) => `
@@ -471,6 +410,17 @@ function openProductDrawer(ctx, prod, { canViewMoney, canEdit, onChanged }) {
       </div>
     `,
     onMount(body, close) {
+      body.querySelector('#dr-edit-prod')?.addEventListener('click', () => {
+        close();
+        openFullProductEditModal(ctx, {
+          item: catItem,
+          initialName: catItem?.name || prod.name,
+          initialKey: catItem?.key || prod.key,
+          initialCategory: catItem?.category || prod.category,
+          initialCode: catItem?.code || prod.code,
+          onSaved: onChanged,
+        });
+      });
       body.querySelector('#dr-see-orders')?.addEventListener('click', () => {
         close();
         ctx.actions.openOrdersFiltered?.({ search: prod.code || prod.name });
@@ -693,6 +643,7 @@ function renderListTab(stats, { canViewMoney }) {
           ${canViewMoney ? '<option value="price" ' + (uiState.sort === 'price' ? 'selected' : '') + '>گران‌ترین</option>' : ''}
           <option value="newest" ${uiState.sort === 'newest' ? 'selected' : ''}>جدیدترین فروش</option>
         </select>
+        ${hasPermission(ctx.store.getRoleState?.() || {}, 'accounting.edit') ? '<button type="button" class="btn btn-primary btn-sm" id="prod-new-item-btn">＋ محصول جدید</button>' : ''}
       </div>
     </section>
 
@@ -725,6 +676,7 @@ function renderPricingTab(stats, { canEdit }) {
   const sorted = [...stats.products].sort((a, b) => b.qty - a.qty);
   const belowCostItems = sorted.filter((p) => p.belowCostCount > 0);
   const visible = sorted.slice(0, uiState.pageLimit);
+  const lastBulk = canEdit ? getLastBulkUpdateInfo(accRepo.getData()) : null;
 
   return `
     <section class="panel pad-sm">
@@ -732,7 +684,8 @@ function renderPricingTab(stats, { canEdit }) {
         <h3>قیمت خرید و فروش</h3>
         <div class="prod-action-row">
           ${canEdit ? '<button type="button" class="btn btn-primary btn-sm" id="prod-quick-price-btn">＋ ثبت سریع قیمت</button>' : ''}
-          ${canEdit ? '<button type="button" class="btn btn-sm" id="prod-bulk-sup-btn">تغییر دسته‌جمعی</button>' : ''}
+          ${canEdit ? '<button type="button" class="btn btn-sm" id="prod-bulk-sup-btn">تغییر گروهی</button>' : ''}
+          ${lastBulk ? `<button type="button" class="btn btn-sm btn-soft" id="prod-bulk-undo-btn">↩️ برگشت گروهی</button>` : ''}
         </div>
       </div>
     </section>
@@ -864,8 +817,8 @@ function renderCleanupTab(stats, state, { canViewMoney, canEdit }) {
 export function renderProductsView(root, ctx) {
   const state = ctx.store.getState();
   const role = ctx.store.getRoleState?.() || {};
-  if (!hasPermission(role, 'orders.view')) {
-    root.innerHTML = '<section class="panel empty-state">دسترسی مشاهده بخش محصولات فعال نیست.</section>';
+  if (!hasPermission(role, 'accounting.view')) {
+    root.innerHTML = '<section class="panel empty-state">🔒 صفحه محصولات، قیمت خرید و سود فقط برای مدیر و حسابدار در دسترس است.</section>';
     return;
   }
 
@@ -982,13 +935,22 @@ export function renderProductsView(root, ctx) {
     });
   });
 
+  root.querySelector('#prod-new-item-btn')?.addEventListener('click', () => {
+    openFullProductEditModal(ctx, { onSaved: rerender });
+  });
+
   root.querySelector('#prod-quick-price-btn')?.addEventListener('click', () => {
     openQuickProductPriceModal(ctx, { onSaved: rerender });
   });
 
   root.querySelector('#prod-bulk-sup-btn')?.addEventListener('click', () => {
-    const supNames = [...new Set(loadCatalog(accData).filter((x) => x.active !== false && x.supplier).map((x) => x.supplier))].sort();
-    openBulkSupplierModal(ctx, supNames, rerender);
+    openBulkPriceUpdateModal(ctx, { onSaved: rerender });
+  });
+
+  root.querySelector('#prod-bulk-undo-btn')?.addEventListener('click', () => {
+    const res = undoLastBulkUpdate({ actor, accDataOverride: accData });
+    showToast(res.ok ? `تغییر گروهی برای ${faNumber(res.count)} محصول برگردانده شد.` : (res.error || 'خطا در برگشت.'), res.ok ? 'ok' : 'warn');
+    rerender();
   });
 
   root.querySelectorAll('[data-quick-cost]').forEach((btn) => {

@@ -14,11 +14,23 @@ import {
 import {
   upsertCatalogItem,
   addCostHistoryEntry,
+  addPriceHistoryEntry,
   mergeCatalogItems,
   deactivateCatalogItem,
+  migrateCatalogItems,
+  validateUniqueProductCode,
+  resolveCatalogDefaultCostForOrder,
+  logCatalogCostOverride,
   previewBulkSupplierCostPct,
   applyBulkSupplierCostPct,
+  getLastBulkUpdateInfo,
+  undoLastBulkUpdate,
 } from '../web/src/modules/productsCatalog.js';
+import {
+  filterPublicProductCatalog,
+  sanitizeOrderForRole,
+  getAllowedRouteRoles,
+} from '../server/permissions.mjs';
 import { Calc } from '../web/src/core/accountingEngine.js';
 import { renderProductsView, resetProductsUiState } from '../web/src/modules/products.js';
 
@@ -263,7 +275,7 @@ test('buildProductStats: reconciliation with accounting net sales, exclusions, p
   assert.equal(suggested[0].name, 'آلما');
 });
 
-test('RBAC: user without accounting.view sees ZERO money, price tab, cost, profit, or margin in Products DOM', () => {
+test('RBAC: user without accounting.view is blocked from Products view and sees ZERO money or price data', () => {
   resetProductsUiState();
   const root = {
     innerHTML: '',
@@ -291,4 +303,196 @@ test('RBAC: user without accounting.view sees ZERO money, price tab, cost, profi
   assert.equal(root.innerHTML.includes('میانگین قیمت'), false, 'Average price must not be rendered without accounting.view');
   assert.equal(root.innerHTML.includes('۱٬۲۳۴٬۵۶۷'), false, 'Exact order amount must not leak into DOM');
   assert.equal(root.innerHTML.includes('1234567'), false, 'Raw order amount must not leak into DOM');
+});
+
+test('Stage A1: default catalog cost by order date, soft warning when missing, and audit log on manual override', () => {
+  const accData = makeAccData();
+  const item = upsertCatalogItem({ key: 'model:رونیا', name: 'رونیا', category: 'کفش' }, { actor: 'مدیر', accDataOverride: accData });
+  addCostHistoryEntry(item.id, { cost: 310000, from: '1405/02/01', actor: 'مدیر', accDataOverride: accData });
+  addCostHistoryEntry(item.id, { cost: 360000, from: '1405/05/01', actor: 'مدیر', accDataOverride: accData });
+
+  const oldHit = resolveCatalogDefaultCostForOrder({ id: 'a1', date: '1405/03/10', product: 'رونیا مشکی 39' }, accData);
+  assert.equal(oldHit.found, true);
+  assert.equal(oldHit.cost, 310000);
+  assert.equal(oldHit.from, '1405/02/01');
+
+  const newHit = resolveCatalogDefaultCostForOrder({ id: 'a2', date: '1405/06/10', product: 'رونیا عسلی 40' }, accData);
+  assert.equal(newHit.found, true);
+  assert.equal(newHit.cost, 360000);
+
+  const missingHit = resolveCatalogDefaultCostForOrder({ id: 'a3', date: '1405/01/15', product: 'رونیا مشکی 38' }, accData);
+  assert.equal(missingHit.found, false);
+  assert.equal(missingHit.cost, null);
+  assert.ok(missingHit.warning.includes('رونیا'));
+
+  const unknownHit = resolveCatalogDefaultCostForOrder({ id: 'a4', date: '1405/06/10', product: 'مدل ناشناخته' }, accData);
+  assert.equal(unknownHit.found, false);
+  assert.ok(unknownHit.warning.length > 0);
+
+  // Manual override equal to catalog produces no audit entry
+  const noDiff = logCatalogCostOverride({
+    orderId: 'a2',
+    productName: 'رونیا',
+    catalogCost: 360000,
+    manualCost: 360000,
+    actor: 'حسابدار',
+    accDataOverride: accData,
+  });
+  assert.equal(noDiff, null);
+
+  // Changed manual cost logs delta and deltaPct in audit
+  const diff = logCatalogCostOverride({
+    orderId: 'a2',
+    orderCode: '1002',
+    productName: 'رونیا عسلی 40',
+    orderDate: '1405/06/10',
+    catalogCost: 360000,
+    manualCost: 396000,
+    actor: 'حسابدار',
+    accDataOverride: accData,
+  });
+  assert.equal(diff.delta, 36000);
+  assert.equal(diff.deltaPct, 10);
+  const ovEntry = accData.audit.find((e) => e.action === 'cost_override');
+  assert.ok(ovEntry);
+  assert.equal(ovEntry.before.catalogCost, 360000);
+  assert.equal(ovEntry.after.manualCost, 396000);
+});
+
+test('Stage A2: generalized bulk update (supplier/category/selected, cost/price/both, pct/fixed) and Undo', () => {
+  const accData = makeAccData();
+  const p1 = upsertCatalogItem({ key: 'model:بوفالو', name: 'بوفالو', category: 'کفش', supplier: 'تأمین الف' }, { actor: 'مدیر', accDataOverride: accData });
+  const p2 = upsertCatalogItem({ key: 'model:اکو', name: 'اکو', category: 'کفش', supplier: 'تأمین ب' }, { actor: 'مدیر', accDataOverride: accData });
+  const p3 = upsertCatalogItem({ key: 'bag:کیف', name: 'کیف', category: 'کیف', supplier: 'تأمین الف' }, { actor: 'مدیر', accDataOverride: accData });
+
+  addCostHistoryEntry(p1.id, { cost: 400000, from: '1405/01/01', actor: 'مدیر', accDataOverride: accData });
+  addPriceHistoryEntry(p1.id, { price: 700000, from: '1405/01/01', actor: 'مدیر', accDataOverride: accData });
+  addCostHistoryEntry(p2.id, { cost: 500000, from: '1405/01/01', actor: 'مدیر', accDataOverride: accData });
+  addPriceHistoryEntry(p2.id, { price: 900000, from: '1405/01/01', actor: 'مدیر', accDataOverride: accData });
+  addCostHistoryEntry(p3.id, { cost: 300000, from: '1405/01/01', actor: 'مدیر', accDataOverride: accData });
+  addPriceHistoryEntry(p3.id, { price: 550000, from: '1405/01/01', actor: 'مدیر', accDataOverride: accData });
+
+  // Preview by category, target=both, mode=fixed
+  const catPreview = previewBulkSupplierCostPct({
+    scope: 'category',
+    category: 'کفش',
+    target: 'both',
+    mode: 'fixed',
+    value: 50000,
+    fromDate: '1405/06/01',
+    accDataOverride: accData,
+  });
+  assert.equal(catPreview.length, 2);
+  assert.equal(catPreview.find((r) => r.id === p1.id).nextCost, 450000);
+  assert.equal(catPreview.find((r) => r.id === p1.id).nextPrice, 750000);
+
+  // Apply by selected IDs, target=price, mode=pct
+  const applied = applyBulkSupplierCostPct({
+    scope: 'selected',
+    productIds: [p1.id, p3.id],
+    target: 'price',
+    mode: 'pct',
+    value: 10,
+    fromDate: '1405/06/01',
+    actor: 'مدیر',
+    accDataOverride: accData,
+  });
+  assert.equal(applied.count, 2);
+  assert.equal(p1.priceHistory[p1.priceHistory.length - 1].price, 770000);
+  assert.equal(p3.priceHistory[p3.priceHistory.length - 1].price, 605000);
+  assert.equal(p2.priceHistory[p2.priceHistory.length - 1].price, 900000);
+
+  // Undo restores exact prior state and logs bulk_price_undo
+  const info = getLastBulkUpdateInfo(accData);
+  assert.ok(info);
+  assert.equal(info.count, 2);
+  const undone = undoLastBulkUpdate({ actor: 'مدیر', accDataOverride: accData });
+  assert.equal(undone.ok, true);
+  assert.equal(undone.count, 2);
+  assert.equal(p1.priceHistory.length, 1);
+  assert.equal(p1.priceHistory[0].price, 700000);
+  assert.equal(getLastBulkUpdateInfo(accData), null);
+  assert.ok(accData.audit.some((e) => e.action === 'bulk_price_undo'));
+});
+
+test('Stage A3: full product edit, unique code validation, and safe migration', () => {
+  const accData = makeAccData();
+  const itemA = upsertCatalogItem(
+    { key: 'code:151f', name: 'مدل ۱۵۱', code: '151 F', category: 'کفش', supplier: 'چرم سام', note: 'پرفروش' },
+    { actor: 'مدیر', accDataOverride: accData }
+  );
+  addCostHistoryEntry(itemA.id, { cost: 420000, from: '1405/02/01', actor: 'مدیر', accDataOverride: accData });
+
+  const dupCheck = validateUniqueProductCode(accData.productCatalog, '151f', null);
+  assert.equal(dupCheck.ok, false);
+  assert.ok(dupCheck.error.includes('قبلاً'));
+
+  assert.throws(() => {
+    upsertCatalogItem({ key: 'model:جدید', name: 'جدید', code: '151 F' }, { actor: 'مدیر', accDataOverride: accData });
+  }, /قبلاً/);
+
+  // Editing same item keeps code allowed and preserves costHistory
+  const updated = upsertCatalogItem(
+    { id: itemA.id, key: itemA.key, name: 'مدل ۱۵۱ چرم', code: '151 F', category: 'کفش', supplier: 'چرم نو', note: 'به‌روز شده', active: false },
+    { actor: 'مدیر', accDataOverride: accData }
+  );
+  assert.equal(updated.name, 'مدل ۱۵۱ چرم');
+  assert.equal(updated.supplier, 'چرم نو');
+  assert.equal(updated.active, false);
+  assert.equal(updated.costHistory.length, 1);
+
+  // Safe migration adds missing fields without destroying legacy records
+  const migrated = migrateCatalogItems([{ id: 'legacy1', key: 'model:قدیمی', name: 'قدیمی' }]);
+  assert.equal(migrated[0].active, true);
+  assert.equal(migrated[0].code, '');
+  assert.deepEqual(migrated[0].costHistory, []);
+  assert.deepEqual(migrated[0].priceHistory, []);
+});
+
+test('Server RBAC: public catalog projection strips cost/profit/supplier, order sanitizer strips costOverride, route roles enforced', () => {
+  const routes = getAllowedRouteRoles();
+  assert.deepEqual(routes['GET:/api/v1/products'], ['admin', 'accountant']);
+  assert.deepEqual(routes['GET:/api/v1/products/public'], ['admin', 'accountant', 'staff', 'viewer']);
+
+  const pub = filterPublicProductCatalog([
+    {
+      id: 'p1',
+      key: 'model:بوفالو',
+      name: 'بوفالو',
+      code: '151F',
+      category: 'کفش',
+      supplier: 'تأمین محرمانه',
+      note: 'حاشیه سود بالا',
+      active: true,
+      costHistory: [{ cost: 300000, from: '1405/01/01' }],
+      priceHistory: [{ price: 650000, from: '1405/01/01' }],
+    },
+  ]);
+  assert.equal(pub.length, 1);
+  assert.equal(pub[0].name, 'بوفالو');
+  assert.equal(pub[0].salePrice, 650000);
+  assert.equal('costHistory' in pub[0], false);
+  assert.equal('supplier' in pub[0], false);
+  assert.equal('note' in pub[0], false);
+
+  const sanitizedOrder = sanitizeOrderForRole(
+    {
+      id: 'o1',
+      product: 'بوفالو مشکی 38',
+      amount: 650000,
+      buy: 300000,
+      costOverride: 320000,
+      costSource: 'manual',
+      costFromDate: '1405/01/01',
+      grossProfit: 330000,
+      marginBp: 5077,
+    },
+    'staff'
+  );
+  assert.equal('buy' in sanitizedOrder, false);
+  assert.equal('costOverride' in sanitizedOrder, false);
+  assert.equal('costSource' in sanitizedOrder, false);
+  assert.equal('grossProfit' in sanitizedOrder, false);
+  assert.equal('marginBp' in sanitizedOrder, false);
+  assert.equal(sanitizedOrder.amount, 650000);
 });

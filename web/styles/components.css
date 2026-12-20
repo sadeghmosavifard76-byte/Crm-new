@@ -12200,3 +12200,76 @@ html[dir="rtl"] .op-kebab-panel {
   padding: 12px 0;
   text-align: center;
 }
+
+/* --- مرحله A ماژول محصولات و راهنمای اختلاف قیمت خرید --- */
+.prod-cost-hint {
+  margin-top: 4px;
+  line-height: 1.5;
+}
+.prod-cost-hint.warn-text {
+  color: var(--warn, #9a5b00);
+  font-weight: 600;
+}
+.prod-undo-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border-radius: 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+.prod-bulk-checklist {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 6px;
+  max-height: 180px;
+  overflow-y: auto;
+  padding: 8px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+.prod-bulk-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 4px 6px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.prod-bulk-check:hover {
+  background: var(--surface, rgba(0, 0, 0, 0.03));
+}
+.prod-drawer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.prod-edit-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.prod-check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.prod-code-status {
+  margin-top: 4px;
+  min-height: 18px;
+}
+.prod-code-status.bad-text {
+  color: var(--bad, #c0392b);
+}
+.prod-code-status.ok-text {
+  color: var(--ok, #1b7f4b);
+}
