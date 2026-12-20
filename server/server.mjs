@@ -4551,7 +4551,7 @@ server.listen(PORT, HOST, () => {
   }, BACKUP_CLEANUP_INTERVAL_MS);
   if (typeof cleanupTimer.unref === 'function') cleanupTimer.unref();
 
-  console.log(`Emperor Leather Server listening on http://${HOST}:${PORT}`);
+  console.log(`Emperor Panel Server listening on http://${HOST}:${PORT}`);
   console.log(`Serving web from: ${WEB_ROOT}`);
   console.log(`Data volume path: ${DATA_DIR}`);
   console.log(`Backup retention policy: ${BACKUP_RETENTION_DAYS} days (max ${BACKUP_MAX_FILES} files)`);

@@ -255,7 +255,7 @@ export function syncBadgeAndTitle({ pulse = false } = {}) {
 
   if (typeof document !== 'undefined') {
     if (!baseTitle) {
-      baseTitle = document.title.replace(/^\([۰-۹0-9]+\)\s*پیام جدید\s*—\s*/, '') || 'امپراطور چرم';
+      baseTitle = document.title.replace(/^\([۰-۹0-9]+\)\s*پیام جدید\s*—\s*/, '') || 'امپراطور پنل';
     }
     if (totalUnread > 0 && document.hidden) {
       document.title = `(${faNumber(totalUnread)}) پیام جدید — ${baseTitle}`;
@@ -579,7 +579,7 @@ export function startChatAlerts(ctx) {
   if (started) return;
   started = true;
   if (typeof document !== 'undefined') {
-    baseTitle = document.title.replace(/^\([۰-۹0-9]+\)\s*پیام جدید\s*—\s*/, '') || 'امپراطور چرم';
+    baseTitle = document.title.replace(/^\([۰-۹0-9]+\)\s*پیام جدید\s*—\s*/, '') || 'امپراطور پنل';
     document.addEventListener('visibilitychange', () => {
       syncBadgeAndTitle({ pulse: false });
     });
