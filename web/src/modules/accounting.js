@@ -44,6 +44,7 @@ import {
   renderLedgerTab,
   renderReportsAuditTab,
 } from './accountingSubTabs.js';
+import { renderAccountingAuditPanel } from './accountingAuditPanel.js';
 
 export const ACC_MAIN_TABS = Object.freeze([
   { id: 'summary', label: '📊 خلاصه', mobLabel: 'خلاصه', icon: '📊' },
@@ -65,6 +66,7 @@ export const ACC_INNER_TABS = Object.freeze({
   more: [
     { id: 'reports', label: '📈 گزارش‌ها' },
     { id: 'ledger', label: '📒 دفتر روزنامه' },
+    { id: 'audit', label: '🛡️ کنترل و نظارت' },
     { id: 'settings', label: '⚙️ تنظیمات مالی' },
   ],
 });
@@ -81,6 +83,7 @@ const LEGACY_TAB_MAP = Object.freeze({
   more: { subTab: 'more' },
   reports: { subTab: 'more', innerKey: 'moreTab', innerVal: 'reports' },
   ledger: { subTab: 'more', innerKey: 'moreTab', innerVal: 'ledger' },
+  audit: { subTab: 'more', innerKey: 'moreTab', innerVal: 'audit' },
   settings: { subTab: 'more', innerKey: 'moreTab', innerVal: 'settings' },
 });
 
@@ -1192,6 +1195,7 @@ export function renderAccountingView(root, ctx) {
     else renderBankChequeTab(bodyEl, shared);
   } else if (uiState.subTab === 'more') {
     if (uiState.moreTab === 'ledger') renderLedgerTab(bodyEl, shared);
+    else if (uiState.moreTab === 'audit') renderAccountingAuditPanel(bodyEl, shared);
     else if (uiState.moreTab === 'settings') renderSettingsTab(bodyEl, shared);
     else renderReportsAuditTab(bodyEl, shared);
   }

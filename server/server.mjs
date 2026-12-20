@@ -982,9 +982,19 @@ function mergePrivatePartSecurely(prevPrivate = {}, rawIncoming = {}, user, { de
       if (safeAcc.schemaVersion === undefined && prevAcc.schemaVersion !== undefined) {
         safeAcc.schemaVersion = prevAcc.schemaVersion;
       }
-      // فقط مدیر کل مجاز به تغییر تنظیمات و آستانه‌های نظارت حسابداری است
-      if (user.role !== 'admin' && prevAcc.auditSettings !== undefined) {
-        safeAcc.auditSettings = prevAcc.auditSettings;
+      // فقط مدیر کل مجاز به تغییر آستانه‌ها و فعال/غیرفعال‌سازی قوانین نظارت حسابداری است
+      if (user.role !== 'admin') {
+        const prevAuditCfg = prevAcc.auditSettings && typeof prevAcc.auditSettings === 'object' ? prevAcc.auditSettings : null;
+        const nextAuditCfg = safeAcc.auditSettings && typeof safeAcc.auditSettings === 'object' ? safeAcc.auditSettings : null;
+        if (prevAuditCfg || nextAuditCfg) {
+          const safeDismissed = nextAuditCfg?.dismissed && typeof nextAuditCfg.dismissed === 'object' && !Array.isArray(nextAuditCfg.dismissed)
+            ? nextAuditCfg.dismissed
+            : (prevAuditCfg?.dismissed && typeof prevAuditCfg.dismissed === 'object' ? prevAuditCfg.dismissed : {});
+          const mergedCfg = { dismissed: safeDismissed };
+          if (prevAuditCfg?.thresholds !== undefined) mergedCfg.thresholds = prevAuditCfg.thresholds;
+          if (prevAuditCfg?.enabledRules !== undefined) mergedCfg.enabledRules = prevAuditCfg.enabledRules;
+          safeAcc.auditSettings = mergedCfg;
+        }
       }
     }
 

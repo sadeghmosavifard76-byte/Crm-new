@@ -12358,3 +12358,121 @@ html[dir="rtl"] .op-kebab-panel {
   flex: 1 1 140px;
   min-width: 120px;
 }
+
+/* --- مرحله C: تب کنترل و نظارت حسابداری --- */
+.audit-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.audit-kpis {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+@media (min-width: 640px) {
+  .audit-kpis {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+.audit-kpi-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface, #fff);
+}
+.audit-kpi-card strong {
+  font-size: 1.25rem;
+}
+.audit-kpi-card.is-alert {
+  border-inline-start: 4px solid var(--bad, #c0392b);
+}
+.audit-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.audit-filters .select {
+  flex: 1 1 150px;
+  min-width: 130px;
+}
+.audit-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.audit-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface, #fff);
+}
+.audit-card.is-dismissed {
+  opacity: 0.72;
+}
+.audit-sev-critical {
+  border-inline-start: 4px solid var(--bad, #c0392b);
+}
+.audit-sev-high {
+  border-inline-start: 4px solid var(--warn, #d97706);
+}
+.audit-sev-medium {
+  border-inline-start: 4px solid var(--primary, #6f2c3e);
+}
+.audit-sev-low {
+  border-inline-start: 4px solid var(--border);
+}
+.audit-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.audit-card-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.audit-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+}
+.audit-settings-box summary {
+  cursor: pointer;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
+.audit-settings-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 10px;
+}
+.audit-rule-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+}
+.audit-rule-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  cursor: pointer;
+}
