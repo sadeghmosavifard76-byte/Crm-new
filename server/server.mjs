@@ -52,6 +52,8 @@ import {
   mergeChatObjectAppendOnly,
   getAllowedRouteRoles,
   filterRowsByOperator,
+  filterLiveCallsStrict,
+  normalizePersonName,
   operatorMatches,
 } from './permissions.mjs';
 
@@ -2055,7 +2057,7 @@ async function handleLiveApi(req, res, pathname) {
     const after = Math.max(0, Number(url.searchParams.get('after') || 0) || 0);
     const wait = Math.min(25, Math.max(0, Number(url.searchParams.get('wait') || 0) || 0));
     livePrune();
-    const scopeCalls = (rows) => filterRowsByOperator(rows, user);
+    const scopeCalls = (rows) => filterLiveCallsStrict(rows, user);
     const active = scopeCalls(Array.from(liveCalls.values()).filter((c) => c.state === 'ringing' || c.state === 'answered')).map(livePublicCall);
     const meName = String(user.name || '').trim();
     // پیش‌نمایش چت فقط برای کسی که دسترسی چت تیمی دارد
@@ -2145,7 +2147,7 @@ async function handleLiveApi(req, res, pathname) {
   if (pathname === '/api/v1/live/unreported' && req.method === 'GET') {
     const cutoff = Date.now() - LIVE_CALL_LOG_TTL_MS;
     const rows = liveCallLogRead().filter((r) => !r.reported && r.endedAt >= cutoff);
-    const items = filterRowsByOperator(rows, user)
+    const items = filterLiveCallsStrict(rows, user)
       .sort((a, b) => b.endedAt - a.endedAt)
       .slice(0, 50)
       .map((r) => ({ id: r.id, phone: r.phone, direction: r.direction, endedAt: r.endedAt, durationSec: r.durationSec }));
@@ -2991,6 +2993,47 @@ async function handleApi(req, res, pathname) {
       ok: true,
       items: filterPublicProductCatalog(catalog),
     });
+  }
+
+  // منبع واحد فهرست همکاران فعال (برای همه‌ی کاربران واردشده، بدون ایمیل؛ مدیر کل همیشه در لیست است)
+  if (pathname === '/api/v1/team/directory' && req.method === 'GET') {
+    const user = authenticate(req);
+    if (!user) {
+      return sendJson(req, res, 401, { error: 'ابتدا با حساب کاربری خود وارد سرور شوید.' });
+    }
+    if (!hasRouteRole(user, 'GET:/api/v1/team/directory')) {
+      return sendJson(req, res, 403, { error: 'نقش کاربری شما اجازه مشاهده فهرست همکاران را ندارد.' });
+    }
+    const seen = new Set();
+    const people = [];
+    const pushPerson = (raw) => {
+      const name = String(raw?.name || '').replace(/\s+/g, ' ').trim();
+      const key = normalizePersonName(name);
+      if (!name || !key || seen.has(key)) return;
+      seen.add(key);
+      people.push({
+        name,
+        title: String(raw?.title || '').replace(/\s+/g, ' ').trim(),
+        role: String(raw?.role || 'staff').trim().toLowerCase() || 'staff',
+        roleKey: String(raw?.roleKey || raw?.role || 'staff').trim().toLowerCase() || 'staff',
+      });
+    };
+    pushPerson({
+      name: ENV_ROLE_NAMES.admin,
+      title: 'مدیر کل',
+      role: 'admin',
+      roleKey: 'admin',
+    });
+    for (const u of accounts.listUsers()) {
+      if (!u || u.status !== 'active') continue;
+      pushPerson({
+        name: u.name,
+        title: u.title || '',
+        role: u.role || 'staff',
+        roleKey: u.perms?.roleKey || u.role || 'staff',
+      });
+    }
+    return sendJson(req, res, 200, { ok: true, people });
   }
 
   // کاتالوگ کامل محصولات (شامل قیمت خرید و تاریخچه — صرفاً مدیر و حسابدار با مجوز accounting.view)
