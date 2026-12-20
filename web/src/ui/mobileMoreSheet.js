@@ -59,6 +59,7 @@ export function openMobileMoreSheetFromApp({ store, ctx, navigate, currentRoute 
   const openSupport = mc ? mc.openSupport : (state.supportChat?.threads || []).filter((t) => !t.resolved).length;
 
   const catalog = [
+    { key: 'products', grp: 'orders', route: 'products', ok: hasRoute('products') && !bottomRoutes.has('products'), icon: NAV_ROUTES.products.icon, title: NAV_ROUTES.products.title, attr: 'data-more-go="products"' },
     { key: 'packing', grp: 'orders', route: 'packing', ok: hasRoute('packing') && !bottomRoutes.has('packing'), icon: NAV_ROUTES.packing.icon, title: NAV_ROUTES.packing.title, attr: 'data-more-go="packing"', badge: unshippedCount },
     { key: 'parcels', grp: 'orders', route: 'parcels', ok: hasRoute('parcels') && !bottomRoutes.has('parcels'), icon: NAV_ROUTES.parcels.icon, title: NAV_ROUTES.parcels.title, attr: 'data-more-go="parcels"' },
     { key: 'import-receipt', grp: 'orders', ok: canDial('import-receipt'), icon: '📄', title: 'ورود رسید پست', attr: 'data-more-dial="import-receipt"' },

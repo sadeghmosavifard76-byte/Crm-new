@@ -323,6 +323,26 @@ export function openOrderFinancialModal(ctx, orderId, onSaved = null) {
   const actor = state.settings.operatorName || 'کاربر';
   const expectedVersion = fin.version ?? null;
 
+  const rawExistingBuy = fin.buy ?? order.accounting?.buyCost ?? '';
+  let prefillBuy = rawExistingBuy;
+  let buyFromCatalog = false;
+  if ((rawExistingBuy === '' || Number(rawExistingBuy) <= 0) && !fin.isGiftZero) {
+    import('./productsEngine.js').then((pe) => {
+      import('./productsCatalog.js').then((pc) => {
+        const cat = pc.loadCatalog(accData);
+        const parsed = pe.parseProduct(order.product, { catalog: cat });
+        const item = pe.resolveCatalogItem(parsed, cat);
+        const costObj = pe.resolveCatalogCostAtDate(item, order.date);
+        const inp = document.getElementById('of-buy');
+        const badge = document.getElementById('of-buy-cat-badge');
+        if (costObj && inp && (!inp.value || Number(inp.value) <= 0)) {
+          inp.value = String(costObj.cost);
+          if (badge) badge.hidden = false;
+        }
+      }).catch(() => {});
+    }).catch(() => {});
+  }
+
   openDialog({
     title: `اعداد حسابداری سفارش #${faOrderCode(order.code, order.id)} · ${order.customerName}`,
     bottomSheet: true,
@@ -331,8 +351,8 @@ export function openOrderFinancialModal(ctx, orderId, onSaved = null) {
         <div class="small muted">محصول: <strong>${esc(order.product)}</strong> · تاریخ: ${esc(order.date)} · مبلغ فروش: <strong>${esc(fmt(order.amount, false))}</strong></div>
         <div class="form-grid-2">
           <div class="field">
-            <label for="of-buy">قیمت خرید کالا (تومان) *</label>
-            <input class="input ltr" id="of-buy" value="${esc(fin.buy ?? order.accounting?.buyCost ?? '')}" placeholder="اجباری (برای هدیه صفر و تیک زیر)" />
+            <label for="of-buy">قیمت خرید کالا (تومان) * <span class="pill pill-info" id="of-buy-cat-badge" ${buyFromCatalog ? '' : 'hidden'}>از کاتالوگ</span></label>
+            <input class="input ltr" id="of-buy" value="${esc(prefillBuy)}" placeholder="اجباری (برای هدیه صفر و تیک زیر)" />
           </div>
           <div class="field">
             <label for="of-sup">تأمین‌کننده</label>
