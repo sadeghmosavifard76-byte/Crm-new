@@ -12273,3 +12273,88 @@ html[dir="rtl"] .op-kebab-panel {
 .prod-code-status.ok-text {
   color: var(--ok, #1b7f4b);
 }
+
+/* --- مرحله B ماژول محصولات: تنوع، موجودی، هشدار کمبود و بارکد --- */
+.prod-lowstock-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.prod-lowstock-chip {
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--bad, #c0392b);
+  background: var(--bg);
+  color: var(--bad, #c0392b);
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+.prod-chip-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0;
+}
+.prod-pick-chip {
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+.prod-pick-chip.active {
+  border-color: var(--primary, #6f2c3e);
+  background: var(--primary, #6f2c3e);
+  color: #fff;
+  font-weight: 600;
+}
+.prod-var-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+.prod-var-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+.prod-var-card.is-low {
+  border-inline-start: 4px solid var(--bad, #c0392b);
+}
+.prod-var-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.prod-var-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.prod-stock-stepper,
+.prod-barcode-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.prod-stock-inp {
+  width: 78px;
+  text-align: center;
+}
+.prod-bc-inp {
+  flex: 1 1 140px;
+  min-width: 120px;
+}

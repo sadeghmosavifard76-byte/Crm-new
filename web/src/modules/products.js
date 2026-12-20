@@ -32,6 +32,13 @@ import {
   openFullProductEditModal,
   openBulkPriceUpdateModal,
 } from './productsEditModal.js';
+import {
+  DEFAULT_LOW_STOCK_THRESHOLD,
+  getLowStockVariants,
+  getTotalProductStock,
+  matchesProductSearch,
+} from './productsVariants.js';
+import { openVariantsAndStockModal } from './productsVariantModal.js';
 
 const PAGE_SIZE = 30;
 const RANGE_OPTIONS = Object.freeze([
@@ -355,6 +362,25 @@ function openProductDrawer(ctx, prod, { canViewMoney, canEdit, onChanged }) {
 
   const ordersPreview = (prod.sampleOrders || []).slice(0, 10);
 
+  const variantsList = Array.isArray(catItem?.variants) ? catItem.variants.filter((v) => v && v.active !== false) : [];
+  const lowThr = Number.isInteger(catItem?.lowStockThreshold) ? catItem.lowStockThreshold : DEFAULT_LOW_STOCK_THRESHOLD;
+  const variantsHtml = variantsList.length ? `
+    <section class="prod-drawer-sec">
+      <div class="prod-sec-head">
+        <h4>موجودی و بارکد تنوع‌ها (${faNumber(variantsList.length)})</h4>
+        ${catItem?.source === 'linked' ? '<span class="pill pill-info">متصل (به‌زودی)</span>' : ''}
+      </div>
+      <div class="prod-hist-list">${variantsList.slice(0, 12).map((v) => `
+        <div class="prod-hist-row">
+          <strong>${esc(v.label || 'پیش‌فرض')}</strong>
+          <span class="small ${(Number(v.stock) || 0) <= lowThr ? 'bad-text' : 'muted'}">
+            موجودی: ${faNumber(v.stock || 0)}${v.barcode ? ` · ${esc(v.barcode)}` : ''}
+          </span>
+        </div>`).join('')}
+        ${variantsList.length > 12 ? `<div class="small muted">و ${faNumber(variantsList.length - 12)} ترکیب دیگر...</div>` : ''}
+      </div>
+    </section>` : '';
+
   openDialog({
     title: `${prod.name} (${faNumber(prod.qty)} عدد)`,
     bottomSheet: true,
@@ -384,11 +410,13 @@ function openProductDrawer(ctx, prod, { canViewMoney, canEdit, onChanged }) {
             <div><strong class="small">فروشنده</strong>${renderBreakdownBars(prod.bySeller, 5)}</div>
           </div>
         </section>
+        ${variantsHtml}
         ${costHistHtml}
         <section class="prod-drawer-sec">
           <div class="prod-sec-head">
             <h4>سفارش‌های اخیر</h4>
             <div class="prod-action-row">
+              ${canEdit ? '<button type="button" class="btn btn-sm" id="dr-variants-prod">🎨 تنوع و موجودی</button>' : ''}
               ${canEdit ? '<button type="button" class="btn btn-sm" id="dr-edit-prod">✏️ ویرایش کامل</button>' : ''}
               <button type="button" class="btn btn-sm btn-soft" id="dr-see-orders">دیدن سفارش‌ها</button>
             </div>
@@ -410,6 +438,14 @@ function openProductDrawer(ctx, prod, { canViewMoney, canEdit, onChanged }) {
       </div>
     `,
     onMount(body, close) {
+      body.querySelector('#dr-variants-prod')?.addEventListener('click', () => {
+        close();
+        openVariantsAndStockModal(ctx, {
+          item: catItem,
+          seed: { key: prod.key, name: prod.name, category: prod.category, code: prod.code },
+          onSaved: onChanged,
+        });
+      });
       body.querySelector('#dr-edit-prod')?.addEventListener('click', () => {
         close();
         openFullProductEditModal(ctx, {
@@ -596,14 +632,20 @@ function renderStatsTab(stats, { canViewMoney }) {
   `;
 }
 
-function renderListTab(stats, { canViewMoney }) {
+function renderListTab(stats, { canViewMoney, canEdit, catalog = [] }) {
+  const catByKey = new Map();
+  for (const c of catalog) {
+    if (c?.key) catByKey.set(c.key, c);
+    if (c?.id) catByKey.set(c.id, c);
+  }
+  const lowAlerts = getLowStockVariants(catalog);
   const categories = [...new Set(stats.allProducts.map((p) => p.category).filter(Boolean))].sort();
   const suppliers = [...new Set(stats.allProducts.flatMap((p) => Object.keys(p.bySupplier || {})).filter((s) => s && s !== 'نامشخص'))].sort();
   const colors = [...new Set(stats.allProducts.flatMap((p) => Object.keys(p.byColor || {})).filter((c) => c && c !== 'نامشخص'))].sort();
 
-  const q = uiState.search.trim().toLowerCase();
   const filtered = stats.allProducts.filter((p) => {
-    if (q && !`${p.name} ${p.code} ${p.category}`.toLowerCase().includes(q)) return false;
+    const catItem = catByKey.get(p.key) || catByKey.get(p.catalogId) || null;
+    if (uiState.search && !matchesProductSearch(p, catItem, uiState.search)) return false;
     if (uiState.category !== 'all' && p.category !== uiState.category) return false;
     if (uiState.supplier !== 'all' && !p.bySupplier?.[uiState.supplier]) return false;
     if (uiState.color !== 'all' && !p.byColor?.[uiState.color]) return false;
@@ -622,9 +664,23 @@ function renderListTab(stats, { canViewMoney }) {
   const hasMore = filtered.length > visible.length;
 
   return `
+    ${lowAlerts.length ? `
+    <section class="panel pad-sm prod-warn-panel">
+      <div class="prod-sec-head">
+        <strong>⚠️ هشدار کمبود موجودی (${faNumber(lowAlerts.length)} تنوع)</strong>
+        <span class="small muted">موجودی کمتر یا مساوی آستانه</span>
+      </div>
+      <div class="prod-lowstock-bar">
+        ${lowAlerts.slice(0, 8).map((a) => `
+          <button type="button" class="prod-lowstock-chip" data-open-variants="${esc(a.itemId)}" ${canEdit ? '' : 'disabled'}>
+            ${esc(a.itemName)} · ${esc(a.label)}: <strong>${faNumber(a.stock)}</strong>
+          </button>`).join('')}
+      </div>
+    </section>` : ''}
+
     <section class="panel pad-sm">
       <div class="prod-list-filters">
-        <input class="input" id="prod-search" placeholder="جستجو نام یا کد..." value="${esc(uiState.search)}" />
+        <input class="input" id="prod-search" placeholder="جستجو نام، کد یا بارکد..." value="${esc(uiState.search)}" />
         <select class="select" id="prod-cat-flt" aria-label="دسته">
           <option value="all">همه دسته‌ها</option>
           ${categories.map((c) => `<option value="${esc(c)}" ${uiState.category === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}
@@ -643,21 +699,27 @@ function renderListTab(stats, { canViewMoney }) {
           ${canViewMoney ? '<option value="price" ' + (uiState.sort === 'price' ? 'selected' : '') + '>گران‌ترین</option>' : ''}
           <option value="newest" ${uiState.sort === 'newest' ? 'selected' : ''}>جدیدترین فروش</option>
         </select>
-        ${hasPermission(ctx.store.getRoleState?.() || {}, 'accounting.edit') ? '<button type="button" class="btn btn-primary btn-sm" id="prod-new-item-btn">＋ محصول جدید</button>' : ''}
+        ${canEdit ? '<button type="button" class="btn btn-primary btn-sm" id="prod-new-item-btn">＋ محصول جدید</button>' : ''}
       </div>
     </section>
 
     <section class="prod-cards-grid">
       ${visible.length ? visible.map((p) => {
         const pct = Math.max(4, Math.round((p.qty / maxQty) * 100));
+        const catItem = catByKey.get(p.key) || catByKey.get(p.catalogId) || null;
+        const totalStock = getTotalProductStock(catItem);
+        const lowCount = catItem && Array.isArray(catItem.variants)
+          ? catItem.variants.filter((v) => v && v.active !== false && (Number(v.stock) || 0) <= (Number.isInteger(catItem.lowStockThreshold) ? catItem.lowStockThreshold : DEFAULT_LOW_STOCK_THRESHOLD)).length
+          : 0;
         return `
           <button type="button" class="prod-item-card" data-prod-open="${esc(p.key)}">
             <div class="prod-item-top">
               <strong>${esc(p.name)}</strong>
-              <span class="pill ${p.kind === 'generic' ? 'pill-warn' : 'pill-info'}">${faNumber(p.qty)} عدد</span>
+              <span class="pill ${p.kind === 'generic' ? 'pill-warn' : 'pill-info'}">${faNumber(p.qty)} فروش</span>
             </div>
             <div class="prod-item-meta small muted">
               <span>${esc(p.category)}</span>
+              ${totalStock !== null ? `<span class="${lowCount ? 'bad-text' : ''}">موجودی: ${faNumber(totalStock)}${lowCount ? ' ⚠️' : ''}</span>` : ''}
               ${canViewMoney ? `<span>آخرین قیمت: ${esc(fmtShortMoney(p.lastPrice))}</span>` : ''}
             </div>
             <progress class="bar-progress" value="${pct}" max="100"></progress>
@@ -857,7 +919,7 @@ export function renderProductsView(root, ctx) {
   ];
 
   let bodyHtml = '';
-  if (uiState.tab === 'list') bodyHtml = renderListTab(stats, { canViewMoney });
+  if (uiState.tab === 'list') bodyHtml = renderListTab(stats, { canViewMoney, canEdit, catalog });
   else if (uiState.tab === 'pricing' && canViewMoney) bodyHtml = renderPricingTab(stats, { canEdit });
   else if (uiState.tab === 'cleanup') bodyHtml = renderCleanupTab(stats, state, { canViewMoney, canEdit });
   else bodyHtml = renderStatsTab(stats, { canViewMoney });
@@ -932,6 +994,13 @@ export function renderProductsView(root, ctx) {
       const key = el.dataset.prodOpen;
       const prod = stats.allProducts.find((p) => p.key === key);
       if (prod) openProductDrawer(ctx, prod, { canViewMoney, canEdit, onChanged: rerender });
+    });
+  });
+
+  root.querySelectorAll('[data-open-variants]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const targetItem = catalog.find((x) => x.id === btn.dataset.openVariants);
+      if (targetItem) openVariantsAndStockModal(ctx, { item: targetItem, onSaved: rerender });
     });
   });
 

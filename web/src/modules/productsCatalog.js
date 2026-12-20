@@ -16,6 +16,7 @@ import {
   clearProductStatsCache,
   parseProduct,
 } from './productsEngine.js';
+import { ensureProductVariantDefaults } from './productsVariants.js';
 
 const ACC_STORAGE_KEY = 'emperor_acc_v6';
 
@@ -44,6 +45,7 @@ export function migrateCatalogItems(catalog) {
     if (it.code === undefined) { it.code = ''; changed = true; }
     if (it.supplier === undefined) { it.supplier = ''; changed = true; }
     if (it.note === undefined) { it.note = ''; changed = true; }
+    if (ensureProductVariantDefaults(it)) changed = true;
   }
   if (changed) catalogVersion += 1;
   return catalog;
