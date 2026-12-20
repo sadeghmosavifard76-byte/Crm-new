@@ -84,7 +84,7 @@ test('CallOrder 2: overdue promise > unanswered message > today promise/reminder
   resetCrm({
     promises: [
       { id: 'p_over', customerId: '09120000001', text: 'وعده عقب افتاده', dueAt: now - 3600_000, createdAt: now - 7200_000 },
-      { id: 'p_tod', customerId: '09120000003', text: 'وعده امروز', dueAt: now + 3600_000, createdAt: now - 1000 },
+      { id: 'p_tod', customerId: '09120000003', text: 'وعده امروز', dueAt: now + 5_000, createdAt: now - 1000 },
     ],
     pbxCalls: [
       { id: 'm1', phone: '09120000004', date: today, time: '09:00', direction: 'inbound', missed: true, via: 'telefonchy' },

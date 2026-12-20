@@ -30,7 +30,7 @@ test('Stage 2 & 3: tools.js & serverUsersPanel.js have bulk all/none, active cou
   assert.ok(tools.includes('/[\\p{L}]/u.test(trimmed)'), 'letter requirement missing in tools.js');
 
   const srvPanel = read('web/src/modules/serverUsersPanel.js');
-  assert.ok(srvPanel.includes('/[\\p{L}]/u.test(name)'), 'letter requirement missing in serverUsersPanel.js');
+  assert.ok(/\[\\p\{L\}\]\/u\.test\((name|rawName)\)/.test(srvPanel), 'letter requirement missing in serverUsersPanel.js');
 });
 
 test('Stage 4: teamChat displays authenticated sender identity bar and role chips', () => {

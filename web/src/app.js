@@ -101,7 +101,6 @@ let currentRoute = 'today';
 let urgentBannerDismissed = true;
 let renderSeq = 0;
 
-// همگام‌سازی نام اپراتور با حساب واردشده (منبع واحد)
 function syncOperatorIdentity() {
   try {
     if (!sessionStore.isAuthenticated()) return;
@@ -268,7 +267,6 @@ function stopAndroidMonitorIfAccountChanged() {
     try {
       window.EmperorAndroid?.stopCallMonitor?.();
     } catch {
-      // ignore outside Android host
     }
   }
   lastAndroidMonitorUid = curUid;
@@ -280,7 +278,6 @@ function syncTypography() {
 }
 function applyTheme() {
   syncTypography();
-  // موتور تم (۱۵KB) تنبل بارگذاری می‌شود تا حجم شروع از سقف ۱۸۰KB بیرون نزند؛ ظاهر پیش‌فرض از CSS می‌آید.
   themeEnginePromise = themeEnginePromise || import('./core/themeEngine.js');
   themeEnginePromise
     .then(({ applyThemeAppearance, readSavedThemePrefs }) => {
@@ -498,7 +495,6 @@ function updateHeaderAndBadges() {
     chatHubBadge.hidden = totalChatUnread === 0;
   }
 
-  // اعمال نمایش دکمه‌های هدر و ناوبری بر اساس نقش کاربری و navMap.js
   const setHidden = (id, hide) => {
     const el = document.getElementById(id);
     if (el) el.hidden = Boolean(hide);
@@ -572,7 +568,6 @@ function renderLoadingPlaceholder(root, title, subtitle = 'لطفاً چند ل�
   `;
 }
 
-// جلوگیری از درخواست هم‌زمان و تکراری یک بخش هنگام ورود و جابه‌جایی بین صفحات
 const routeSyncInFlight = new Map();
 const routeSyncLastSuccess = new Map();
 
@@ -584,7 +579,6 @@ function syncRouteSectionInBackground(routeKey) {
 
   const syncKey = `${adapter.baseUrl || 'server'}:${routeKey || 'today'}`;
   if (routeSyncInFlight.has(syncKey)) return routeSyncInFlight.get(syncKey);
-  // جلوگیری از تکرار همان درخواست در فاصله کوتاه ورود و اولین رندر صفحه
   const lastSuccess = routeSyncLastSuccess.get(syncKey) || 0;
   if (Date.now() - lastSuccess < 5000) return;
 
@@ -595,7 +589,6 @@ function syncRouteSectionInBackground(routeKey) {
       return result;
     })
     .catch(() => {
-      // خطای شبکه در همگام‌سازی پس‌زمینه مانع نمایش داده محلی نمی‌شود
     })
     .finally(() => {
       if (routeSyncInFlight.get(syncKey) === task) routeSyncInFlight.delete(syncKey);
@@ -663,7 +656,6 @@ function navigate(rawRouteKey, { pushHistory = true } = {}) {
         window.history?.pushState({ __empRoute: routeKey }, '');
       }
     } catch {
-      // Ignore restricted history
     }
   }
   renderCurrentView();
@@ -754,7 +746,6 @@ function bindGlobalEvents() {
     });
   }
 
-  // دکمه بازگشت مرورگر/موبایل: ابتدا ویجت/پنجره/شیت/منو/پنل باز را می‌بندد، سپس به صفحه قبلی برمی‌گردد
   window.addEventListener('popstate', (e) => {
     if (document.querySelector('.hc-dial-ov.on, .hc-dsh.on')) {
       moduleCache.get('mod:floatingWidget')?.closeFloatingWidget?.();
@@ -819,7 +810,6 @@ function bindGlobalEvents() {
   try {
     window.history?.replaceState({ __empRoute: currentRoute }, '');
   } catch {
-    // ignore
   }
   document.getElementById('btn-global-search')?.addEventListener('click', () => {
     ctx.actions.openGlobalSearch();
@@ -895,7 +885,6 @@ function bindGlobalEvents() {
     });
   });
 
-  // Dialog close
   document.getElementById('dialog-close-btn')?.addEventListener('click', closeDialog);
   const dialog = document.getElementById('app-dialog');
   dialog?.addEventListener('click', (e) => {
@@ -905,7 +894,6 @@ function bindGlobalEvents() {
     document.getElementById('bnav-more-btn')?.setAttribute('aria-expanded', 'false');
   });
 
-  // Quick Dial FAB (منوی شناور «+» با بسته شدن خودکار با کلیک بیرون و Escape)
   const dialWrap = document.getElementById('quick-dial-wrap');
   const fab = document.getElementById('quick-dial-fab');
   const menu = document.getElementById('quick-dial-menu');
@@ -1022,13 +1010,10 @@ async function handleInviteRouteIfPresent() {
 }
 
 async function bootstrap() {
-  // اعمال سریع تم و رنگ ذخیره‌شده قبل از هیدراتاسیون کامل (برای هماهنگی صفحه ورود و نوار وضعیت اندروید)
   applyTheme();
 
-  // نمایش فوری و صریح هرگونه خطا در ذخیره‌سازی IndexedDB / مرورگر (هرگز بی‌صدا رد نشود)
   store.onPersistError?.((msg) => showToast(msg, 'bad'));
 
-  // بارگذاری موازی ماژول صفحه «امروز» و داده‌های محلی IndexedDB (بدون مسدود کردن با شبکه یا CRM)
   const todayPreload = ROUTES.today.load();
   await store.hydrateFromIndexedDb?.();
   applyTheme();
@@ -1047,7 +1032,6 @@ async function bootstrap() {
     try {
       window.EmperorAndroid?.stopCallMonitor?.();
     } catch {
-      // ignore outside Android host
     }
     syncTypography();
     refreshConnectionBadge();
@@ -1081,7 +1065,6 @@ async function bootstrap() {
   await todayPreload.catch(() => {});
   renderCurrentView();
 
-  // صفحه ورودی با نوار پیشرفت واقعی می‌ماند تا همه بخش‌ها و تغییرات سرور کامل بالا بیایند
   window.setTimeout(dismissBrandSplash, 35000);
   handleInviteRouteIfPresent()
     .then((activated) =>
@@ -1115,7 +1098,6 @@ async function bootstrap() {
       refreshConnectionBadge();
     });
 
-  // بارگذاری تنبل شنونده‌های عمومی و ویجت شناور در زمان بی‌کاری پس از نمایش صفحه اول
   scheduleIdle(() => {
     import('./services/messaging.js').then((m) => m.installMessageLinkLogger()).catch(() => {});
     import('./core/swRegister.js').then((m) => m.registerAppServiceWorker()).catch(() => {});
@@ -1135,7 +1117,6 @@ async function bootstrap() {
       .catch(() => {});
   }, 1500);
 
-  // ذخیره اسنپ‌شات روزانه (فقط اگر امروز ذخیره نشده باشد) و پاک‌سازی عکس‌های منقضی در زمان بی‌کاری
   window.setTimeout(() => {
     scheduleIdle(() => {
       store.saveSnapshot(undefined, null, { onlyIfMissing: true }).catch(() => {});
