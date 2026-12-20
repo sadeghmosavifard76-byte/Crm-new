@@ -1,7 +1,7 @@
 /** نقطه ورود اصلی سامانه «امپراطور چرم» */
 import { APP_CONFIG } from '../config/app.config.js';
 import { store } from './core/store.js';
-import { esc, hasPermission, can, sessionStore } from './core/security.js';
+import { esc, hasPermission, can, sessionStore, resolveUserDisplayName } from './core/security.js';
 import { faNumber, todayLongPersian, daysUntilJalaliBirthday, toJalaliISO } from './core/jalali.js';
 import { getActiveAdapter } from './services/backendAdapter.js';
 import { showToast, closeDialog, pushOverlayHistory } from './ui/feedback.js';
@@ -101,19 +101,17 @@ let currentRoute = 'today';
 let urgentBannerDismissed = true;
 let renderSeq = 0;
 
-/** نام اپراتور همیشه همان نام حساب واردشده است (نه متن آزاد): ثبت سفارش، تماس و پیام تیمی با نام درست ذخیره می‌شود */
+// همگام‌سازی نام اپراتور با حساب واردشده (منبع واحد)
 function syncOperatorIdentity() {
   try {
     if (!sessionStore.isAuthenticated()) return;
-    const nm = String(sessionStore.getUser()?.name || '').trim().slice(0, 60);
-    if (nm && store.getState().settings.operatorName !== nm) {
+    const nm = resolveUserDisplayName(null, sessionStore.getUser());
+    if (nm && nm !== 'کاربر' && store.getState().settings.operatorName !== nm) {
       store.update((s) => {
         s.settings.operatorName = nm;
       }, 'همگام‌سازی نام اپراتور با حساب کاربری');
     }
-  } catch {
-    /* ignore */
-  }
+  } catch { /* ignore */ }
 }
 
 function handleStateChange() {
@@ -202,8 +200,7 @@ const ctx = {
       runLazyAction(loadPhoneLookupMod, (m) => m.openQuickPhoneLookupModal(ctx, q)),
     openReceiptImport: () =>
       runLazyAction(loadParcelsMod, (m) => m.openReceiptImportModal(ctx)),
-    openTeamChat: () =>
-      runLazyAction(loadChatHubMod, (m) => m.openChatHubModal(ctx, { initialTab: 'team', initialTeamTab: 'channels' })),
+    openTeamChat:(o)=>runLazyAction(loadChatHubMod,(m)=>m.openChatHubModal(ctx,{initialTab:'team',initialTeamTab:o?.tab||'channels',initialChannelId:o?.channelId||'',initialPeer:o?.peer||''})),
     openTeamTasks: () =>
       runLazyAction(loadChatHubMod, (m) => m.openChatHubModal(ctx, { initialTab: 'team', initialTeamTab: 'tasks' })),
     openBulkMessaging: (seg) =>
@@ -444,11 +441,11 @@ function updateHeaderAndBadges() {
   const roleEl = document.getElementById('footer-role-pill');
   if (roleEl) roleEl.textContent = `نقش فعال: ${role.label}`;
 
-  const opName = (state.settings.operatorName || 'کاربر').trim();
+  const opName = resolveUserDisplayName(state);
   const avatarEl = document.getElementById('user-menu-avatar');
   if (avatarEl) avatarEl.textContent = opName.charAt(0) || 'ک';
   const nameEl = document.getElementById('user-menu-name');
-  if (nameEl) nameEl.textContent = opName.split(/\s+/)[0] || opName;
+  if (nameEl) nameEl.textContent = opName.includes('@') ? opName.split('@')[0] : (opName.split(/\s+/)[0] || opName);
 
   const { activeCount, unshipped: unshippedCount, queueCount, missed: missedCount, bdays: bdaysCount } =
     computeUrgentCountsFast(state);
@@ -1040,6 +1037,8 @@ async function bootstrap() {
   window.__openLiveProfile=(raw)=>{
     if(!sessionStore.isAuthenticated())return;
     if(raw==='chat')return ctx.actions.openTeamChat?.();
+    if(raw?.startsWith?.('chat:dm:'))return ctx.actions.openTeamChat?.({tab:'dms',peer:raw.slice(8)});
+    if(raw?.startsWith?.('chat:ch:'))return ctx.actions.openTeamChat?.({tab:'channels',channelId:raw.slice(8)});
     if(raw==='unreported')return navigate('crm');
     const d=String(raw||'').replace(/\D+/g,'');
     if(d.length>=10)ctx.actions.openCustomerProfile(d);
@@ -1071,6 +1070,7 @@ async function bootstrap() {
           reloginInProgress = false;
           refreshConnectionBadge();
           renderCurrentView();
+          import('./ui/androidSetupWizard.js').then((m) => m.syncAndroidAccountSession?.(ctx)).catch(() => {});
         });
     }
   });
@@ -1090,22 +1090,23 @@ async function bootstrap() {
           if (!activated && reachable && !sessionStore.isAuthenticated()) {
             dismissBrandSplash();
             await loginMod.requireLogin();
+            syncOperatorIdentity();
             syncTypography();
             refreshConnectionBadge();
             renderCurrentView();
-            scheduleIdle(() => {
-              import('./ui/androidSetupWizard.js').then((m) => m.maybeOpenAndroidSetupWizard(ctx)).catch(() => {});
-            }, 900);
+            import('./ui/androidSetupWizard.js').then((m) => m.maybeOpenAndroidSetupWizard(ctx)).catch(() => {});
             return;
           }
           const adapter = getActiveAdapter();
           const syncFn = reachable && adapter.pull ? () => adapter.pull() : null;
           const { runBootProgress } = await import('./ui/bootProgress.js');
           await runBootProgress({ store, syncFn });
+          syncOperatorIdentity();
           renderCurrentView();
           dismissBrandSplash();
           refreshConnectionBadge();
           autoDetectDockerServer();
+          import('./ui/androidSetupWizard.js').then((m) => m.maybeOpenAndroidSetupWizard(ctx)).catch(() => {});
         })
       )
     )
@@ -1120,7 +1121,8 @@ async function bootstrap() {
     import('./core/swRegister.js').then((m) => m.registerAppServiceWorker()).catch(() => {});
     import('./ui/connStatus.js').then((m) => m.noteBootBuild()).catch(() => {});
     import('./services/liveSync.js').then((m) => m.startLiveSync()).catch(() => {});
-    import('./services/liveCalls.js').then((m) => m.startLiveCalls(ctx)).catch(() => {});
+    import('./services/liveCalls.js').then((m)=>m.startLiveCalls(ctx)).catch(()=>{});
+    import('./ui/chatAlerts.js').then((m)=>m.startChatAlerts(ctx)).catch(()=>{});
     import('./core/tiers.js').then((m) => m.bindGlobalTierBadgeHandler()).catch(() => {});
     loadFloatingWidgetMod()
       .then((m) => m.initFloatingWidget(ctx))
@@ -1130,9 +1132,6 @@ async function bootstrap() {
       .catch(() => {});
     ROUTES.today.load()
       .then((m) => m.syncTodayReminderBadgeAndNotify?.(ctx, { notifyOnce: true }))
-      .catch(() => {});
-    import('./ui/androidSetupWizard.js')
-      .then((m) => m.maybeOpenAndroidSetupWizard(ctx))
       .catch(() => {});
   }, 1500);
 

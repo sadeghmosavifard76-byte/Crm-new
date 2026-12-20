@@ -35,7 +35,10 @@ test('Stage 2 & 3: tools.js & serverUsersPanel.js have bulk all/none, active cou
 
 test('Stage 4: teamChat displays authenticated sender identity bar and role chips', () => {
   const chat = read('web/src/modules/teamChat.js');
-  assert.ok(chat.includes('sessionStore.getUser()?.name'), 'sender must prefer authenticated user name');
+  assert.ok(
+    chat.includes('resolveUserDisplayName(state, sessionStore.getUser())') || chat.includes('sessionStore.getUser()?.name'),
+    'sender must prefer authenticated user name'
+  );
   assert.ok(chat.includes('شما با نام'), 'identity bar missing');
   assert.ok(chat.includes('وارد شده‌اید'), 'identity bar text missing');
   assert.ok(chat.includes('tc-role-chip'), 'role chip missing');
