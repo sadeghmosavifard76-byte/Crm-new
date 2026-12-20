@@ -985,8 +985,34 @@ async function hydrateTodayRemindersPanel(root, ctx) {
     const allVisible = [...overdue, ...todayList, ...upcoming];
     const remById = new Map(allVisible.map((r) => [r.id, r]));
 
-    if (!allVisible.length && !overduePromises.length && !todayPromises.length) {
+    // نمایش یادآور حقوق سررسید برای مدیر و حسابدار (Stage 5)
+    let payrollAlertHtml = '';
+    if (can(role, 'payroll.view') && accSnap?.payroll) {
+      try {
+        const prMod = await import('../core/payrollEngine.js');
+        const prDue = prMod.computeDuePayrolls(accSnap, todayIso);
+        if (prDue.urgentCount > 0) {
+          payrollAlertHtml = `
+            <div class="rem-due-card is-warn stack gap-xs">
+              <div class="toolbar justify-between">
+                <div>
+                  <strong>👥 ${faNumber(prDue.urgentCount)} حقوق سررسید / نزدیک سررسید</strong>
+                  <div class="small muted">مجموع: ${formatToman(prDue.totalDue)}${prDue.overdueCount > 0 ? ` · ${faNumber(prDue.overdueCount)} معوق` : ''}</div>
+                </div>
+                <button type="button" class="btn btn-sm btn-gold" data-today-act="go-payroll">مشاهده حقوق</button>
+              </div>
+            </div>`;
+        }
+      } catch { /* ignore */ }
+    }
+
+    if (!allVisible.length && !overduePromises.length && !todayPromises.length && !payrollAlertHtml) {
       body.innerHTML = '<p class="muted small">🎉 هیچ سررسید، قسط یا وعده مشتری معوق و نزدیکی وجود ندارد.</p>';
+      return;
+    }
+    if (payrollAlertHtml && !allVisible.length && !overduePromises.length && !todayPromises.length) {
+      body.innerHTML = payrollAlertHtml;
+      body.querySelector('[data-today-act="go-payroll"]')?.addEventListener('click', () => ctx.navigate?.('accounting'));
       return;
     }
 
@@ -1117,6 +1143,7 @@ async function hydrateTodayRemindersPanel(root, ctx) {
 
     body.innerHTML = `
       <div class="stack gap-sm">
+        ${payrollAlertHtml}
         ${renderPromiseGroup()}
         ${renderGroup('🔴 عقب‌افتاده', overdue, 'bad')}
         ${renderGroup('🟡 سررسید امروز', todayList, 'warn')}
@@ -1124,6 +1151,7 @@ async function hydrateTodayRemindersPanel(root, ctx) {
       </div>
     `;
 
+    body.querySelector('[data-today-act="go-payroll"]')?.addEventListener('click', () => ctx.navigate?.('accounting'));
     const refresh = () => hydrateTodayRemindersPanel(root, ctx);
     const actorName = state.settings.operatorName || 'کاربر';
 

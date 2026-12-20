@@ -208,6 +208,12 @@ export const PERMG = Object.freeze([
       { key: 'acc.close', label: 'بستن ماه حسابداری' },
       { key: 'acc.unlock', label: 'باز کردن ماه بسته‌شده (فقط سرپرست)' },
       { key: 'acc.audit', label: 'مشاهده لاگ ممیزی حسابداری' },
+      { key: 'payroll.view', label: 'مشاهده حقوق پرسنل' },
+      { key: 'payroll.manage', label: 'مدیریت پرونده و فیش حقوقی' },
+      { key: 'payroll.pay', label: 'پرداخت حقوق پرسنل' },
+      { key: 'commitments.view', label: 'مشاهده تعهدات و بدهی‌ها' },
+      { key: 'commitments.manage', label: 'ثبت و ویرایش تعهدات و قراردادها' },
+      { key: 'commitments.pay', label: 'ثبت پرداخت تعهدات' },
     ],
   },
 ]);
@@ -243,6 +249,8 @@ export const ROLE_PRESETS = Object.freeze({
       'accounting.view', 'accounting.edit',
       'acc.exp', 'acc.csv', 'acc.add', 'acc.miss', 'acc.set', 'acc.edit', 'acc.del',
       'acc.ledger', 'acc.close', 'acc.settle', 'acc.supplier', 'acc.cheque', 'acc.backup',
+      'payroll.view', 'payroll.manage', 'payroll.pay',
+      'commitments.view', 'commitments.manage', 'commitments.pay',
       // عمداً بدون acc.unlock و acc.audit طبق سیاست دسترسی
       'data.view',
       'tools.export',
@@ -298,6 +306,7 @@ const WRITE_PERMS = new Set([
   'o.import', 'o.manual', 'o.edit', 'o.flag', 'o.note', 'o.pay', 'o.img', 'o.lists', 'o.review',
   'o.importdel', 'o.listdel', 'p.smart', 'p.clear', 'p.barcode', 'p.confirm', 'p.addapp', 'w.pack',
   'accounting.edit', 'acc.add', 'acc.miss', 'acc.set', 'acc.edit', 'acc.del', 'acc.close', 'acc.unlock',
+  'payroll.manage', 'payroll.pay', 'commitments.manage', 'commitments.pay',
 ]);
 
 export function can(roleState, permission) {

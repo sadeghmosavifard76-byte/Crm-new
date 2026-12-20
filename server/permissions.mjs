@@ -45,6 +45,8 @@ export const ROLE_PERMISSIONS = Object.freeze({
     settings: FULL_ACCESS,
     backups: FULL_ACCESS,
     teamChat: FULL_ACCESS,
+    payroll: FULL_ACCESS,
+    commitments: FULL_ACCESS,
   }),
   accountant: Object.freeze({
     orders: buildRule(true, false, false, false, false),
@@ -56,6 +58,8 @@ export const ROLE_PERMISSIONS = Object.freeze({
     settings: NO_ACCESS,
     backups: NO_ACCESS,
     teamChat: buildRule(true, true, false, false, false),
+    payroll: FULL_ACCESS,
+    commitments: FULL_ACCESS,
   }),
   staff: Object.freeze({
     orders: buildRule(true, true, true, false, false),
@@ -67,6 +71,8 @@ export const ROLE_PERMISSIONS = Object.freeze({
     settings: NO_ACCESS,
     backups: NO_ACCESS,
     teamChat: buildRule(true, true, false, false, false),
+    payroll: NO_ACCESS,
+    commitments: NO_ACCESS,
   }),
   viewer: Object.freeze({
     orders: buildRule(true, false, false, false, false, { maskPhone: true, maskAddress: true }),
@@ -78,6 +84,8 @@ export const ROLE_PERMISSIONS = Object.freeze({
     settings: NO_ACCESS,
     backups: NO_ACCESS,
     teamChat: NO_ACCESS,
+    payroll: NO_ACCESS,
+    commitments: NO_ACCESS,
   }),
 });
 
@@ -104,6 +112,8 @@ export function deriveCustomRules(perms) {
     settings: NO_ACCESS,
     backups: NO_ACCESS,
     teamChat: buildRule(has('chat.use'), has('chat.use'), false, false, false),
+    payroll: buildRule(has('payroll.view'), has('payroll.manage'), any('payroll.manage', 'payroll.pay'), has('payroll.manage'), has('payroll.view')),
+    commitments: buildRule(has('commitments.view'), has('commitments.manage'), any('commitments.manage', 'commitments.pay'), has('commitments.manage'), has('commitments.view')),
   });
 }
 
@@ -472,6 +482,16 @@ function filterPrivateSnapshotForRoleInner(privatePart = {}, roleOrUser, scopedP
       delete restCrm.calls;
       delete restCrm.promises;
       outC.crmData = restCrm;
+    }
+    if (outC.accData && typeof outC.accData === 'object') {
+      const stripPayroll = !canRole(roleOrUser, 'payroll', 'view');
+      const stripCommit = !canRole(roleOrUser, 'commitments', 'view');
+      if (stripPayroll || stripCommit) {
+        const nextAcc = { ...outC.accData };
+        if (stripPayroll) delete nextAcc.payroll;
+        if (stripCommit) delete nextAcc.commitments;
+        outC.accData = nextAcc;
+      }
     }
     if (scopedPriv && typeof scopedPriv === 'object' && scopedPriv.accData?.delegations?.length && !outC.accData) {
       outC.accData = scopedPriv.accData;

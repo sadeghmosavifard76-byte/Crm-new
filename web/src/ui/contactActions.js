@@ -90,7 +90,7 @@ export function openContactMenuSheet({ phone, name = '', canMessage = true, addr
 }
 
 function installContactHandlers() {
-  if (handlersInstalled || typeof document === 'undefined') return;
+  if (handlersInstalled || typeof document === 'undefined' || typeof document.addEventListener !== 'function') return;
   handlersInstalled = true;
 
   document.addEventListener('click', async (e) => {

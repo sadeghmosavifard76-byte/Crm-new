@@ -32,6 +32,7 @@ import {
 import { createChatAttachmentStore } from './chatAttachments.mjs';
 import { computeStaffManagementReport } from './staffAnalytics.mjs';
 import { createProductPhotoStore, canProductPhoto } from './productPhotos.mjs';
+import { createRateLimitStore } from './rateLimitStore.mjs';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import {
@@ -92,6 +93,7 @@ const BACKUP_CLEANUP_INTERVAL_MS = Math.max(60_000, Number(process.env.BACKUP_CL
 const STALE_TMP_MAX_AGE_MS = Math.max(60_000, Number(process.env.STALE_TMP_MAX_AGE_MS || 3600_000));
 const BACKUP_ENCRYPTION_KEY = (process.env.BACKUP_ENCRYPTION_KEY || '').trim();
 const STRICT_PASSWORD_EXIT = process.env.STRICT_PASSWORD_EXIT === '1';
+const STRICT_BACKUP_KEY_EXIT = process.env.STRICT_BACKUP_KEY_EXIT === '1';
 const SAFE_BACKUP_FILENAME_RE = /^(backup|auto)_[A-Za-z0-9_-]{4,80}\.json(?:\.enc)?$/;
 const SCRYPT_PARAMS = Object.freeze({ N: 16384, r: 8, p: 1 });
 const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
@@ -292,6 +294,12 @@ const ADMIN_PASSWORD_WEAK = Boolean(ADMIN_PASSWORD_RAW) && !ADMIN_AUTH_READY;
 if (STRICT_PASSWORD_EXIT && !ADMIN_AUTH_READY) {
   console.error(
     'FATAL SECURITY ERROR: ADMIN_PASSWORD is missing or weak (min 8 chars, mixed character classes, no defaults). Refusing to start.'
+  );
+  process.exit(1);
+}
+if (STRICT_BACKUP_KEY_EXIT && !BACKUP_ENCRYPTION_KEY) {
+  console.error(
+    'FATAL SECURITY ERROR: BACKUP_ENCRYPTION_KEY is empty while STRICT_BACKUP_KEY_EXIT=1. Refusing to start.'
   );
   process.exit(1);
 }
@@ -612,101 +620,35 @@ function clientIp(req) {
   return fromProxy && last ? last : peer;
 }
 
-// محدودیت تلاش ناموفق ورود (بر اساس IP + ایمیل + سقف کلی با قفل موقت ۱۵ دقیقه‌ای)
+// محدودیت تلاش ناموفق ورود و نرخ درخواست‌ها (ماندگار روی دیسک در DATA_DIR/security-rate-limits.json)
 const LOGIN_WINDOW_MS = Number(process.env.LOGIN_WINDOW_MS || 15 * 60_000);
 const LOGIN_MAX_PER_IP = Math.max(3, Number(process.env.LOGIN_MAX_PER_IP || 8));
 const LOGIN_MAX_PER_EMAIL = Math.max(3, Number(process.env.LOGIN_MAX_PER_EMAIL || 8));
 const LOGIN_MAX_TOTAL = Math.max(20, Number(process.env.LOGIN_MAX_TOTAL || 200));
-const loginFails = new Map();
-function recentFails(key) {
-  const list = (loginFails.get(key) || []).filter((ts) => Date.now() - ts < LOGIN_WINDOW_MS);
-  if (list.length) loginFails.set(key, list);
-  else loginFails.delete(key);
-  return list;
-}
-function loginBlocked(ip, email = '') {
-  if (recentFails(`ip:${ip}`).length >= LOGIN_MAX_PER_IP) return true;
-  if (email && recentFails(`email:${email}`).length >= LOGIN_MAX_PER_EMAIL) return true;
-  return recentFails('all').length >= LOGIN_MAX_TOTAL;
-}
-function loginRetryAfterSeconds(ip, email = '') {
-  const lists = [recentFails(`ip:${ip}`), recentFails('all')];
-  if (email) lists.push(recentFails(`email:${email}`));
-  let oldest = Date.now();
-  for (const list of lists) {
-    if (list.length && list[0] < oldest) oldest = list[0];
-  }
-  return Math.max(1, Math.ceil((LOGIN_WINDOW_MS - (Date.now() - oldest)) / 1000));
-}
-function recordLoginFail(ip, email = '') {
-  const now = Date.now();
-  const keys = [`ip:${ip}`, 'all'];
-  if (email) keys.push(`email:${email}`);
-  for (const key of keys) loginFails.set(key, [...recentFails(key), now]);
-  if (loginFails.size > 5000) {
-    for (const [k, v] of loginFails.entries()) {
-      if (k !== 'all' && (!v.length || now - v[v.length - 1] >= LOGIN_WINDOW_MS)) loginFails.delete(k);
-    }
-    while (loginFails.size > 5000) {
-      const oldestKey = loginFails.keys().next().value;
-      if (!oldestKey || oldestKey === 'all') break;
-      loginFails.delete(oldestKey);
-    }
-  }
-}
-function clearLoginFails(ip, email = '') {
-  loginFails.delete(`ip:${ip}`);
-  if (email) loginFails.delete(`email:${email}`);
-}
-
-// سقف کلی فرم عمومی سفارش (حتی اگر آدرس‌ها عوض شوند)
 const LINK_GLOBAL_PER_HOUR = Number(process.env.LINK_GLOBAL_PER_HOUR || 60);
 const LINK_MAX_PENDING = 500;
 const LINK_MAX_TOTAL_BYTES = 60 * 1024 * 1024;
-let linkGlobal = [];
+const MAX_LOGIN_BACKOFF_MS = Math.max(0, Number(process.env.MAX_LOGIN_BACKOFF_MS || 2500));
 
-// Per-IP in-memory rate limiter for public link-order submissions
-const linkRateMap = new Map();
-function checkLinkRateLimit(req) {
-  const ip = clientIp(req);
-  const now = Date.now();
-  linkGlobal = linkGlobal.filter((ts) => now - ts < 3_600_000);
-  if (linkGlobal.length >= LINK_GLOBAL_PER_HOUR) return false;
-  const bucket = (linkRateMap.get(ip) || []).filter((ts) => now - ts < LINK_RATE_WINDOW_MS);
-  if (bucket.length >= LINK_RATE_MAX) {
-    linkRateMap.set(ip, bucket);
-    return false;
-  }
-  bucket.push(now);
-  linkGlobal.push(now);
-  linkRateMap.set(ip, bucket);
-  if (linkRateMap.size > 5000) {
-    for (const [k, v] of linkRateMap.entries()) {
-      if (!v.length || now - v[v.length - 1] > LINK_RATE_WINDOW_MS) linkRateMap.delete(k);
-    }
-  }
-  return true;
-}
-
-// Per-IP general API rate limiter
-const apiRateMap = new Map();
-function checkApiRateLimit(req) {
-  const ip = clientIp(req);
-  const now = Date.now();
-  const bucket = (apiRateMap.get(ip) || []).filter((ts) => now - ts < API_RATE_WINDOW_MS);
-  if (bucket.length >= API_RATE_MAX) {
-    apiRateMap.set(ip, bucket);
-    return false;
-  }
-  bucket.push(now);
-  apiRateMap.set(ip, bucket);
-  if (apiRateMap.size > 5000) {
-    for (const [k, v] of apiRateMap.entries()) {
-      if (!v.length || now - v[v.length - 1] > API_RATE_WINDOW_MS) apiRateMap.delete(k);
-    }
-  }
-  return true;
-}
+const rateLimits = createRateLimitStore({
+  dataDir: DATA_DIR,
+  loginWindowMs: LOGIN_WINDOW_MS,
+  loginMaxPerIp: LOGIN_MAX_PER_IP,
+  loginMaxPerEmail: LOGIN_MAX_PER_EMAIL,
+  loginMaxTotal: LOGIN_MAX_TOTAL,
+  linkRateWindowMs: LINK_RATE_WINDOW_MS,
+  linkRateMax: LINK_RATE_MAX,
+  linkGlobalPerHour: LINK_GLOBAL_PER_HOUR,
+  apiRateWindowMs: API_RATE_WINDOW_MS,
+  apiRateMax: API_RATE_MAX,
+  maxBackoffMs: MAX_LOGIN_BACKOFF_MS,
+});
+const loginBlocked = (ip, email = '') => rateLimits.loginBlocked(ip, email);
+const loginRetryAfterSeconds = (ip, email = '') => rateLimits.loginRetryAfterSeconds(ip, email);
+const recordLoginFail = (ip, email = '') => rateLimits.recordLoginFail(ip, email);
+const clearLoginFails = (ip, email = '') => rateLimits.clearLoginFails(ip, email);
+const checkLinkRateLimit = (req) => rateLimits.checkLinkRateLimit(clientIp(req));
+const checkApiRateLimit = (req) => rateLimits.checkApiRateLimit(clientIp(req));
 
 /**
  * ادغام ایمن بخش عمومی:
@@ -1531,11 +1473,20 @@ function sendJson(req, res, status, payload, { cacheKey = '' } = {}) {
     'Cache-Control': 'no-store',
     'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'",
   };
-  const acceptsGzip = /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''));
+  const acceptEnc = String(req.headers['accept-encoding'] || '');
+  const acceptsBr = /\bbr\b/.test(acceptEnc);
+  const acceptsGzip = /\bgzip\b/.test(acceptEnc);
 
   if (cacheKey && status === 200) {
     const cached = syncResponseCache.get(cacheKey);
     if (cached) {
+      if (acceptsBr && cached.br) {
+        headers['Content-Encoding'] = 'br';
+        headers.Vary = 'Accept-Encoding';
+        res.writeHead(status, headers);
+        res.end(cached.br);
+        return;
+      }
       if (acceptsGzip && cached.gzip) {
         headers['Content-Encoding'] = 'gzip';
         headers.Vary = 'Accept-Encoding';
@@ -1543,7 +1494,7 @@ function sendJson(req, res, status, payload, { cacheKey = '' } = {}) {
         res.end(cached.gzip);
         return;
       }
-      if (!acceptsGzip || !cached.gzip) {
+      if ((!acceptsGzip || !cached.gzip) && (!acceptsBr || !cached.br)) {
         res.writeHead(status, headers);
         res.end(cached.raw);
         return;
@@ -1553,8 +1504,18 @@ function sendJson(req, res, status, payload, { cacheKey = '' } = {}) {
 
   const rawBuf = Buffer.from(JSON.stringify(payload), 'utf8');
   let gzipBuf = null;
-  if (rawBuf.length > 2048 && (acceptsGzip || cacheKey)) {
-    gzipBuf = zlib.gzipSync(rawBuf, { level: 1 });
+  let brBuf = null;
+  if (rawBuf.length > 2048) {
+    if (acceptsBr || cacheKey) {
+      try {
+        brBuf = zlib.brotliCompressSync(rawBuf, {
+          params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 },
+        });
+      } catch { brBuf = null; }
+    }
+    if (acceptsGzip || cacheKey) {
+      gzipBuf = zlib.gzipSync(rawBuf, { level: 1 });
+    }
   }
 
   if (cacheKey && status === 200) {
@@ -1562,7 +1523,15 @@ function sendJson(req, res, status, payload, { cacheKey = '' } = {}) {
       const oldestKey = syncResponseCache.keys().next().value;
       if (oldestKey !== undefined) syncResponseCache.delete(oldestKey);
     }
-    syncResponseCache.set(cacheKey, { raw: rawBuf, gzip: gzipBuf });
+    syncResponseCache.set(cacheKey, { raw: rawBuf, gzip: gzipBuf, br: brBuf });
+  }
+
+  if (acceptsBr && brBuf) {
+    headers['Content-Encoding'] = 'br';
+    headers.Vary = 'Accept-Encoding';
+    res.writeHead(status, headers);
+    res.end(brBuf);
+    return;
   }
 
   if (acceptsGzip && gzipBuf) {
@@ -2568,7 +2537,11 @@ async function handleApi(req, res, pathname) {
 
     if (!role) {
       recordLoginFail(ip, email);
-      auditLog.append({ event: 'login_fail', target: email, status: 'invalid_credentials', ip });
+      const backoffMs = rateLimits.getLoginBackoffMs(ip, email);
+      auditLog.append({ event: 'login_fail', target: email, status: 'invalid_credentials', ip, backoffMs });
+      if (backoffMs > 0 && process.env.DISABLE_LOGIN_BACKOFF !== '1') {
+        await new Promise((resolve) => setTimeout(resolve, backoffMs));
+      }
       return sendJson(req, res, 401, { error: 'ایمیل یا رمز عبور نادرست است.' });
     }
 
@@ -4251,8 +4224,16 @@ function getStaticEntry(filePath) {
     if (st.size > 8 * 1024 * 1024) return null;
     const raw = fs.readFileSync(filePath);
     const gz = raw.length > 800 ? zlib.gzipSync(raw, { level: 9 }) : null;
+    let br = null;
+    if (raw.length > 800) {
+      try {
+        br = zlib.brotliCompressSync(raw, {
+          params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 6 },
+        });
+      } catch { br = null; }
+    }
     const etag = `"${crypto.createHash('sha1').update(raw).digest('hex').slice(0, 20)}"`;
-    const entry = { mtimeMs: st.mtimeMs, size: st.size, raw, gz, etag };
+    const entry = { mtimeMs: st.mtimeMs, size: st.size, raw, gz, br, etag };
     if (STATIC_ENTRY_CACHE.size >= MAX_STATIC_CACHE_ENTRIES) {
       const oldestKey = STATIC_ENTRY_CACHE.keys().next().value;
       if (oldestKey) STATIC_ENTRY_CACHE.delete(oldestKey);
@@ -4331,10 +4312,19 @@ function serveStatic(req, res, pathname) {
     "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self' https://aistudio.google.com https://*.google.com https://*.googleusercontent.com https://*.run.app;"
   );
   const isCodeAsset = ext === '.html' || ext === '.js' || ext === '.mjs' || ext === '.css';
-  res.setHeader('Cache-Control', isCodeAsset ? 'no-cache' : 'public, max-age=86400');
+  const reqQuery = String(req.url || '').includes('?v=');
+  const cachePolicy =
+    ext === '.html'
+      ? 'no-cache'
+      : reqQuery && (ext === '.js' || ext === '.mjs' || ext === '.css' || ext === '.woff2' || ext === '.webp' || ext === '.png')
+        ? 'public, max-age=31536000, immutable'
+        : isCodeAsset
+          ? 'no-cache'
+          : 'public, max-age=86400';
+  res.setHeader('Cache-Control', cachePolicy);
 
-  // فایل‌های متنی: فشرده‌سازی (gzip) و ETag تا بارگذاری روی اینترنت موبایل سریع باشد
-  // و بار دوم به‌جای دانلود دوباره فقط «۳۰۴ تغییر نکرده» برگردد.
+  // فایل‌های متنی: فشرده‌سازی brotli/gzip و ETag تا بارگذاری روی اینترنت موبایل سریع باشد
+  // و فایل‌های نسخه‌دار (?v=...) با immutable بدون درخواست اضافه از کش مرورگر خوانده شوند.
   if (STATIC_COMPRESSIBLE.has(ext)) {
     const entry = getStaticEntry(filePath);
     if (entry) {
@@ -4345,9 +4335,17 @@ function serveStatic(req, res, pathname) {
         res.end();
         return;
       }
-      const acceptsGzip = /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''));
-      const body = acceptsGzip && entry.gz ? entry.gz : entry.raw;
-      if (acceptsGzip && entry.gz) res.setHeader('Content-Encoding', 'gzip');
+      const acceptEnc = String(req.headers['accept-encoding'] || '');
+      const acceptsBr = /\bbr\b/.test(acceptEnc);
+      const acceptsGzip = /\bgzip\b/.test(acceptEnc);
+      let body = entry.raw;
+      if (acceptsBr && entry.br) {
+        body = entry.br;
+        res.setHeader('Content-Encoding', 'br');
+      } else if (acceptsGzip && entry.gz) {
+        body = entry.gz;
+        res.setHeader('Content-Encoding', 'gzip');
+      }
       res.setHeader('Content-Length', body.length);
       res.writeHead(200, { 'Content-Type': contentType });
       if (req.method === 'HEAD') {
@@ -4557,6 +4555,8 @@ server.listen(PORT, HOST, () => {
   console.log(`Backup retention policy: ${BACKUP_RETENTION_DAYS} days (max ${BACKUP_MAX_FILES} files)`);
   if (BACKUP_ENCRYPTION_KEY) {
     console.log('Server backup encryption: AES-256-GCM (scrypt) enabled.');
+  } else if (process.env.NODE_ENV === 'production') {
+    console.error('CRITICAL SECURITY WARNING: BACKUP_ENCRYPTION_KEY is empty in production! Set BACKUP_ENCRYPTION_KEY or STRICT_BACKUP_KEY_EXIT=1.');
   } else {
     console.warn('SECURITY WARNING: BACKUP_ENCRYPTION_KEY is empty. Server backups are stored unencrypted.');
   }
