@@ -9591,6 +9591,25 @@ input[type="search"].input::placeholder,
   overflow: hidden;
 }
 
+.fs-chat-shell.is-minimal .fs-chat-header {
+  padding: 8px 12px;
+  min-height: 52px;
+}
+
+.fs-chat-shell.is-minimal .fs-chat-logo {
+  width: 34px;
+  height: 34px;
+}
+
+.fs-chat-shell.is-minimal .fs-chat-titles strong {
+  font-size: 0.94rem;
+}
+
+.fs-chat-shell.is-minimal .fs-chat-counter {
+  font-size: 0.74rem;
+  opacity: 0.85;
+}
+
 .fs-chat-shell.is-embedded {
   flex: 1 1 auto;
   min-height: 0;

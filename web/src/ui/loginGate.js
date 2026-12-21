@@ -5,6 +5,7 @@
 import { store } from '../core/store.js';
 import { getActiveAdapter } from '../services/backendAdapter.js';
 import { sessionStore } from '../core/security.js';
+import { showBusy, hideBusy } from './feedback.js';
 
 export async function serverIsReachable() {
   const host = window.location.hostname || '';
@@ -94,16 +95,18 @@ export function requireLogin() {
       window.__onBio = async (r) => {
         if (r.type !== 'login') return;
         if (!r.ok) return;
+        showBusy('در حال ورود…', bioBtn);
         try { await doLogin(r.email, r.password); finish(); }
         catch { A.biometricDisable(); bioBtn.hidden = true; err.textContent = 'رمز تغییر کرده؛ یک بار با رمز وارد شوید.'; err.hidden = false; }
+        finally { hideBusy(bioBtn); }
       };
       setTimeout(start, 300);
     }
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       err.hidden = true;
-      btn.disabled = true;
       btn.textContent = 'صبر کنید…';
+      showBusy('در حال ورود…', btn);
       try {
         const em = gate.querySelector('#gate-email').value.trim();
         const pw = gate.querySelector('#gate-pass').value;
@@ -128,8 +131,9 @@ export function requireLogin() {
           err.textContent = 'ایمیل یا رمز درست نیست.';
         }
         err.hidden = false;
-        btn.disabled = false;
         btn.textContent = 'ورود';
+      } finally {
+        hideBusy(btn);
       }
     });
   });

@@ -5,7 +5,7 @@
 import { esc, hasPermission } from '../core/security.js';
 import { faNumber, toFaDigits, toJalaliISO } from '../core/jalali.js';
 import { accRepo, getAccountingContextHelpers, Money, PAYMENT_METHOD_KEYS } from '../core/accountingEngine.js';
-import { openDialog, showToast } from '../ui/feedback.js';
+import { openDialog, showToast, showBusy, hideBusy } from '../ui/feedback.js';
 import {
   buildProductStats,
   clearProductStatsCache,
@@ -1223,12 +1223,16 @@ export function renderProductsView(root, ctx) {
   root.querySelectorAll('[data-confirm-model]').forEach((btn) => {
     btn.addEventListener('click', () => {
       if (btn.disabled) return;
-      btn.disabled = true;
       const nm = btn.dataset.confirmName;
-      upsertCatalogItem({ key: btn.dataset.confirmModel, name: nm, category: 'کفش' }, { actor });
-      clearProductStatsCache();
-      showToast(`مدل «${nm}» در کاتالوگ ثبت شد.`, 'ok');
-      rerender();
+      showBusy('در حال ثبت نام مدل…', btn);
+      try {
+        upsertCatalogItem({ key: btn.dataset.confirmModel, name: nm, category: 'کفش' }, { actor });
+        clearProductStatsCache();
+        showToast(`مدل «${nm}» در کاتالوگ ثبت شد.`, 'ok');
+        rerender();
+      } finally {
+        hideBusy(btn);
+      }
     });
   });
 
@@ -1240,43 +1244,73 @@ export function renderProductsView(root, ctx) {
       showToast('موردی برای افزودن وجود ندارد.', 'warn');
       return;
     }
+    const previewItems = items.slice(0, 30);
+    const extraCount = Math.max(0, items.length - previewItems.length);
     openDialog({
       title: `پیش‌نمایش افزودن ${faNumber(items.length)} محصول به کاتالوگ`,
       bottomSheet: true,
       html: `
-        <div class="prod-mini-list">${items.slice(0, 30).map((s) => `
+        <p class="small muted">لطفاً فهرست زیر را بررسی کنید. برای جلوگیری از ثبت اشتباه، پس از زدن تأیید یک بار دیگر تأیید نهایی گرفته می‌شود.</p>
+        <div class="prod-mini-list">${previewItems.map((s) => `
           <div class="prod-cleanup-row">
             <strong>${esc(s.name)}</strong>
             <span class="small muted">${faNumber(s.count || 0)} سفارش</span>
-          </div>`).join('')}</div>
+          </div>`).join('')}${extraCount > 0 ? `<div class="prod-cleanup-row muted small">و ${faNumber(extraCount)} مدل دیگر…</div>` : ''}</div>
+        <div id="seed-prev-warn" class="perm-confirm-bar mt-2" role="alert" hidden>
+          <span>آیا از افزودن همهٔ <strong>${faNumber(items.length)}</strong> مدل به کاتالوگ مطمئن هستید؟</span>
+        </div>
         <div class="toolbar justify-end mt-2 gap-xs">
           <button type="button" class="btn btn-sm" id="seed-prev-cancel">انصراف</button>
-          <button type="button" class="btn btn-sm btn-primary" id="seed-prev-confirm">تأیید و افزودن همه (${faNumber(items.length)})</button>
+          <button type="button" class="btn btn-sm btn-primary" id="seed-prev-confirm">ادامه و تأیید (${faNumber(items.length)})</button>
         </div>
       `,
       onMount(body, close) {
-        body.querySelector('#seed-prev-cancel')?.addEventListener('click', close);
-        body.querySelector('#seed-prev-confirm')?.addEventListener('click', (ev) => {
-          ev.currentTarget.disabled = true;
-          for (const s of items) {
-            upsertCatalogItem({ key: s.key, name: s.name, code: s.code, category: s.category, supplier: s.supplier }, { actor });
+        let armed = false;
+        const warnEl = body.querySelector('#seed-prev-warn');
+        const confirmBtn = body.querySelector('#seed-prev-confirm');
+        body.querySelector('#seed-prev-cancel')?.addEventListener('click', () => {
+          if (armed) {
+            armed = false;
+            if (warnEl) warnEl.hidden = true;
+            if (confirmBtn) confirmBtn.textContent = `ادامه و تأیید (${faNumber(items.length)})`;
+            return;
           }
-          clearProductStatsCache();
           close();
-          showToast(`${faNumber(items.length)} محصول به کاتالوگ اضافه شد.`, 'ok');
-          rerender();
+        });
+        confirmBtn?.addEventListener('click', (ev) => {
+          const btn = ev.currentTarget;
+          if (!armed) {
+            armed = true;
+            if (warnEl) warnEl.hidden = false;
+            btn.textContent = `تأیید نهایی و افزودن (${faNumber(items.length)})`;
+            return;
+          }
+          showBusy(`در حال افزودن ${faNumber(items.length)} محصول…`, btn);
+          try {
+            for (const s of items) {
+              upsertCatalogItem({ key: s.key, name: s.name, code: s.code, category: s.category, supplier: s.supplier }, { actor });
+            }
+            clearProductStatsCache();
+            close();
+            showToast(`${faNumber(items.length)} محصول به کاتالوگ اضافه شد.`, 'ok');
+            rerender();
+          } finally {
+            hideBusy(btn);
+          }
         });
       },
     });
   });
 
   const seedFileInput = root.querySelector('#prod-seed-file');
-  root.querySelector('#prod-seed-import-btn')?.addEventListener('click', () => {
+  const seedImportBtn = root.querySelector('#prod-seed-import-btn');
+  seedImportBtn?.addEventListener('click', () => {
     seedFileInput?.click();
   });
   seedFileInput?.addEventListener('change', async (ev) => {
     const file = ev.target?.files?.[0];
     if (!file) return;
+    showBusy('در حال وارد کردن فایل محصولات…', seedImportBtn);
     try {
       const text = await file.text();
       const parsed = JSON.parse(text);
@@ -1286,6 +1320,7 @@ export function renderProductsView(root, ctx) {
     } catch (err) {
       showToast(err?.message || 'خواندن فایل JSON ناموفق بود.', 'bad');
     } finally {
+      hideBusy(seedImportBtn);
       ev.target.value = '';
     }
   });

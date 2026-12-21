@@ -34,7 +34,7 @@ import { contactActionsHtml } from '../ui/contactActions.js';
 import { openPrintableQrLabelDialog } from '../services/qrSvg.js';
 import { openCameraScannerModal } from '../services/cameraScanner.js';
 import { attachJalaliPickers, attachTomanFormatter } from '../ui/jalaliPicker.js';
-import { openDialog, showToast } from '../ui/feedback.js';
+import { openDialog, showToast, showBusy, hideBusy } from '../ui/feedback.js';
 import { openDeliveryGalleryModal } from './supplierDeliveryModal.js';
 import { syncLinkOrderBack } from './ordersLinkModal.js';
 import {
@@ -1190,35 +1190,46 @@ export function openOrderDetailModalUnified(ctx, orderId, { onEdit, onMessage } 
       });
 
       // بایگانی / بازگردانی با تأیید (هیچ حذف دائمی وجود ندارد)
-      body.querySelector('#od-archive')?.addEventListener('click', () => {
+      body.querySelector('#od-archive')?.addEventListener('click', (ev) => {
+        const archBtn = ev.currentTarget;
         const actor = ctx.store.getState().settings.operatorName || 'کاربر';
         if (o.archived) {
-          ordersMetaRepo.setOm(o.id, { del: false, dby: '' });
-          ctx.store.update((s) => {
-            const t = s.orders.find((x) => x.id === o.id);
-            if (t) {
-              t.archived = false;
-              t.archivedBy = '';
-            }
-          }, `بازگردانی سفارش #${o.oc || o.code} از بایگانی`);
-          showToast('سفارش از بایگانی بازگردانی شد.', 'ok');
-          openOrderDetailModalUnified(ctx, o.id, { onEdit, onMessage });
+          showBusy('در حال بازگردانی سفارش…', archBtn);
+          try {
+            ordersMetaRepo.setOm(o.id, { del: false, dby: '' });
+            ctx.store.update((s) => {
+              const t = s.orders.find((x) => x.id === o.id);
+              if (t) {
+                t.archived = false;
+                t.archivedBy = '';
+              }
+            }, `بازگردانی سفارش #${o.oc || o.code} از بایگانی`);
+            showToast('سفارش از بایگانی بازگردانی شد.', 'ok');
+            openOrderDetailModalUnified(ctx, o.id, { onEdit, onMessage });
+          } finally {
+            hideBusy(archBtn);
+          }
         } else {
           openConfirmSubDialog(
             'بایگانی سفارش (بدون حذف دائمی)',
             `سفارش #${formatCodeFa(o.oc || o.code)} از فهرست فعال و آمار خارج می‌شود ولی هر زمان از بخش بایگانی قابل بازگردانی است.`,
             () => {
-              ordersMetaRepo.setOm(o.id, { del: true, dby: actor });
-              ordersMetaRepo.recordEdit(o.id, actor, 'انتقال سفارش به بایگانی');
-              ctx.store.update((s) => {
-                const t = s.orders.find((x) => x.id === o.id);
-                if (t) {
-                  t.archived = true;
-                  t.archivedBy = actor;
-                }
-              }, `بایگانی سفارش #${o.oc || o.code}`);
-              close();
-              showToast('سفارش به بایگانی منتقل شد.', 'ok');
+              showBusy('در حال بایگانی سفارش…', archBtn);
+              try {
+                ordersMetaRepo.setOm(o.id, { del: true, dby: actor });
+                ordersMetaRepo.recordEdit(o.id, actor, 'انتقال سفارش به بایگانی');
+                ctx.store.update((s) => {
+                  const t = s.orders.find((x) => x.id === o.id);
+                  if (t) {
+                    t.archived = true;
+                    t.archivedBy = actor;
+                  }
+                }, `بایگانی سفارش #${o.oc || o.code}`);
+                close();
+                showToast('سفارش به بایگانی منتقل شد.', 'ok');
+              } finally {
+                hideBusy(archBtn);
+              }
             }
           );
         }
