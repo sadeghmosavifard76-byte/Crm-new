@@ -204,10 +204,16 @@ export function refreshOpenCustomerProfile(ctx) {
   }
 }
 
+let _lastInvalidPhoneToastAt = 0;
+
 export function openCustomerProfileModal(ctx, phoneOrRaw) {
   const canon = toCanonicalPhone(phoneOrRaw);
   if (!canon) {
-    showToast('شماره موبایل معتبر نیست.', 'warn');
+    const now = Date.now();
+    if (now - _lastInvalidPhoneToastAt > 1500) {
+      _lastInvalidPhoneToastAt = now;
+      showToast('شماره موبایل معتبر نیست.', 'warn');
+    }
     return;
   }
 

@@ -29,10 +29,12 @@ export async function serverIsReachable() {
 const bio = () => (window.EmperorAndroid && window.EmperorAndroid.biometricAvailable && window.EmperorAndroid.biometricAvailable() ? window.EmperorAndroid : null);
 
 export function requireLogin() {
+  const host = typeof window !== 'undefined' ? (window.location.hostname || '') : '';
+  const isExternalHost = !host || host === 'appassets.androidplatform.net' || host.endsWith('.github.io');
   store.update((s) => {
     s.settings.backendMode = 'rest';
     if (!s.settings.domesticBaseUrl || !/^https?:\/\//i.test(s.settings.domesticBaseUrl)) {
-      s.settings.domesticBaseUrl = '/api/v1';
+      s.settings.domesticBaseUrl = isExternalHost ? 'https://emperor-leather.weblines.ir/api/v1' : '/api/v1';
     }
   });
   document.body.classList.add('gate-locked');

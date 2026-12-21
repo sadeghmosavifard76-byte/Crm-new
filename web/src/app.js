@@ -559,13 +559,7 @@ function renderUserMenuPopover() {
 }
 
 function renderLoadingPlaceholder(root, title, subtitle = 'لطفاً چند لحظه صبر کنید...') {
-  root.innerHTML = `
-    <section class="panel empty-state" aria-busy="true" aria-live="polite">
-      <div class="brand-splash-spinner" aria-hidden="true"></div>
-      <strong>در حال بارگذاری ${esc(title)}...</strong>
-      <p class="small muted">${esc(subtitle)}</p>
-    </section>
-  `;
+  root.innerHTML = `<section class="panel empty-state" aria-busy="true" aria-live="polite"><img src="./assets/emperor-logo-192.webp" alt="" class="app-busy-logo" width="48" height="48"/><strong>در حال بارگذاری ${esc(title)}...</strong><p class="small muted">${esc(subtitle)}</p></section>`;
 }
 
 const routeSyncInFlight = new Map();

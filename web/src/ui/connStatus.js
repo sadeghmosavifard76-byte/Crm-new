@@ -179,7 +179,7 @@ export function openConnStatusSheet(ctx) {
                   : `<label class="cs-toggle"><input type="checkbox" id="cs-autopush" ${isAutoPushOn() ? 'checked' : ''} /> <span>ارسال خودکار تغییرات این دستگاه به سرور<small>دریافت از سرور همیشه هر ۳۰ ثانیه خودکار است.</small></span></label>`
             }
             ${newer ? '<button type="button" class="btn btn-primary" id="cs-reload">⬆️ بارگذاری نسخهٔ جدید</button>' : ''}
-            ${admin || isLocal ? '<button type="button" class="btn btn-ghost" id="cs-settings">⚙️ تنظیمات اتصال</button>' : ''}
+            ${admin ? '<button type="button" class="btn btn-ghost" id="cs-settings">⚙️ تنظیمات اتصال</button>' : ''}
           </div>`;
         box.querySelector('#cs-sync')?.addEventListener('click', async (e) => {
           const b = e.currentTarget;
