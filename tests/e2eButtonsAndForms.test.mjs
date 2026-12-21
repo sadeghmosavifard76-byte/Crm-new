@@ -99,7 +99,7 @@ async function ensureLoggedIn(page, baseUrl, roleKey, { goto = true } = {}) {
     () => {
       const gate = document.querySelector('#login-gate');
       const gateOpen = Boolean(gate && !gate.hidden && getComputedStyle(gate).display !== 'none' && document.querySelector('#gate-email'));
-      const appReady = Boolean(document.querySelector('#view-root > *'));
+      const appReady = Array.from(document.querySelectorAll('#view-root > *')).some((e) => e.getClientRects().length > 0);
       return gateOpen || appReady;
     },
     { timeout: 15000 }
