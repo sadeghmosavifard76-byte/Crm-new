@@ -1239,61 +1239,72 @@ export function renderProductsView(root, ctx) {
   root.querySelector('#prod-seed-all-btn')?.addEventListener('click', () => {
     const ignoredNames = Array.isArray(accData.productIgnoredNames) ? accData.productIgnoredNames : [];
     const items = buildInitialCatalogSuggestions(state.orders || [], { colorsList, existingCatalog: loadCatalog(accData) })
-      .filter((s) => !ignoredNames.some((ig) => normalizeProductText(ig) === normalizeProductText(s.name)));
+      .filter((s) => !ignoredNames.some((ig) => normalizeProductText(ig) === normalizeProductText(s.name)))
+      .slice(0, 20);
     if (!items.length) {
       showToast('موردی برای افزودن وجود ندارد.', 'warn');
       return;
     }
-    const previewItems = items.slice(0, 30);
-    const extraCount = Math.max(0, items.length - previewItems.length);
     openDialog({
       title: `پیش‌نمایش افزودن ${faNumber(items.length)} محصول به کاتالوگ`,
       bottomSheet: true,
       html: `
-        <p class="small muted">لطفاً فهرست زیر را بررسی کنید. برای جلوگیری از ثبت اشتباه، پس از زدن تأیید یک بار دیگر تأیید نهایی گرفته می‌شود.</p>
-        <div class="prod-mini-list">${previewItems.map((s) => `
-          <div class="prod-cleanup-row">
-            <strong>${esc(s.name)}</strong>
-            <span class="small muted">${faNumber(s.count || 0)} سفارش</span>
-          </div>`).join('')}${extraCount > 0 ? `<div class="prod-cleanup-row muted small">و ${faNumber(extraCount)} مدل دیگر…</div>` : ''}</div>
-        <div id="seed-prev-warn" class="perm-confirm-bar mt-2" role="alert" hidden>
-          <span>آیا از افزودن همهٔ <strong>${faNumber(items.length)}</strong> مدل به کاتالوگ مطمئن هستید؟</span>
+        <p class="small muted">موارد دلخواه را انتخاب کنید و سپس «ثبت نهایی» را بزنید.</p>
+        <div class="toolbar justify-between mb-2 gap-xs">
+          <span class="small muted" id="seed-prev-count">${faNumber(items.length)} از ${faNumber(items.length)} مورد انتخاب شده</span>
+          <button type="button" class="btn btn-sm btn-soft" id="seed-prev-toggle-all">لغو انتخاب همه</button>
         </div>
+        <div class="prod-mini-list" id="seed-prev-list">${items.map((s, idx) => `
+          <label class="prod-cleanup-row seed-prev-row">
+            <span class="seed-prev-label">
+              <input type="checkbox" class="seed-prev-cb" data-seed-idx="${idx}" checked />
+              <strong>${esc(s.name)}</strong>
+            </span>
+            <span class="small muted">${faNumber(s.count || 0)} تکرار</span>
+          </label>`).join('')}</div>
         <div class="toolbar justify-end mt-2 gap-xs">
           <button type="button" class="btn btn-sm" id="seed-prev-cancel">انصراف</button>
-          <button type="button" class="btn btn-sm btn-primary" id="seed-prev-confirm">ادامه و تأیید (${faNumber(items.length)})</button>
+          <button type="button" class="btn btn-sm btn-primary" id="seed-prev-confirm">ثبت نهایی (${faNumber(items.length)})</button>
         </div>
       `,
       onMount(body, close) {
-        let armed = false;
-        const warnEl = body.querySelector('#seed-prev-warn');
+        const cbs = Array.from(body.querySelectorAll('.seed-prev-cb'));
+        const countEl = body.querySelector('#seed-prev-count');
+        const toggleBtn = body.querySelector('#seed-prev-toggle-all');
         const confirmBtn = body.querySelector('#seed-prev-confirm');
-        body.querySelector('#seed-prev-cancel')?.addEventListener('click', () => {
-          if (armed) {
-            armed = false;
-            if (warnEl) warnEl.hidden = true;
-            if (confirmBtn) confirmBtn.textContent = `ادامه و تأیید (${faNumber(items.length)})`;
-            return;
+        const getSelected = () => cbs.filter((cb) => cb.checked).map((cb) => items[Number(cb.dataset.seedIdx)]).filter(Boolean);
+        const syncUi = () => {
+          const n = getSelected().length;
+          if (countEl) countEl.textContent = `${faNumber(n)} از ${faNumber(items.length)} مورد انتخاب شده`;
+          if (confirmBtn) {
+            confirmBtn.textContent = `ثبت نهایی (${faNumber(n)})`;
+            confirmBtn.disabled = n === 0;
           }
-          close();
+          if (toggleBtn) toggleBtn.textContent = n === items.length ? 'لغو انتخاب همه' : 'انتخاب همه';
+        };
+        cbs.forEach((cb) => cb.addEventListener('change', syncUi));
+        toggleBtn?.addEventListener('click', () => {
+          const checkAll = getSelected().length !== items.length;
+          cbs.forEach((cb) => { cb.checked = checkAll; });
+          syncUi();
         });
+        body.querySelector('#seed-prev-cancel')?.addEventListener('click', close);
         confirmBtn?.addEventListener('click', (ev) => {
-          const btn = ev.currentTarget;
-          if (!armed) {
-            armed = true;
-            if (warnEl) warnEl.hidden = false;
-            btn.textContent = `تأیید نهایی و افزودن (${faNumber(items.length)})`;
+          const selected = getSelected();
+          if (!selected.length) {
+            showToast('حداقل یک مورد را انتخاب کنید.', 'warn');
             return;
           }
-          showBusy(`در حال افزودن ${faNumber(items.length)} محصول…`, btn);
+          const btn = ev.currentTarget;
+          showBusy(`در حال افزودن ${faNumber(selected.length)} محصول…`, btn);
           try {
-            for (const s of items) {
+            for (const s of selected) {
               upsertCatalogItem({ key: s.key, name: s.name, code: s.code, category: s.category, supplier: s.supplier }, { actor });
             }
             clearProductStatsCache();
             close();
-            showToast(`${faNumber(items.length)} محصول به کاتالوگ اضافه شد.`, 'ok');
             rerender();
+            showToast(`${faNumber(selected.length)} محصول به کاتالوگ اضافه شد.`, 'ok');
           } finally {
             hideBusy(btn);
           }
