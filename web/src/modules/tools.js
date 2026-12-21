@@ -562,8 +562,8 @@ export const PERM_GRID_TILES = Object.freeze([
     label: 'حسابداری',
     isPrivate: true,
     fineGroupId: 'accounting',
-    viewKeys: Object.freeze(['accounting.view', 'acc.exp', 'acc.csv', 'acc.backup']),
-    editKeys: Object.freeze(['accounting.edit', 'acc.add', 'acc.miss', 'acc.set', 'acc.edit', 'acc.settle', 'acc.supplier', 'acc.cheque', 'acc.ledger', 'acc.close', 'acc.del', 'acc.unlock', 'acc.audit']),
+    viewKeys: Object.freeze(['accounting.view', 'acc.exp', 'acc.csv', 'acc.backup', 'payroll.view', 'commitments.view']),
+    editKeys: Object.freeze(['accounting.edit', 'acc.add', 'acc.miss', 'acc.set', 'acc.edit', 'acc.settle', 'acc.supplier', 'acc.cheque', 'acc.ledger', 'acc.close', 'acc.del', 'acc.unlock', 'acc.audit', 'payroll.manage', 'payroll.pay', 'commitments.manage', 'commitments.pay']),
     extraKeys: Object.freeze([]),
     desc: Object.freeze({
       none: 'اعداد مالی و هزینه‌ها مخفی است',
