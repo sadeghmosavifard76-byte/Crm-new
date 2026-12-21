@@ -14,7 +14,6 @@ import {
 } from '../web/src/modules/accountingAudit.js';
 import { AUDIT_PAGE_SIZE, renderAccountingAuditPanel } from '../web/src/modules/accountingAuditPanel.js';
 import { getCatalogVersion } from '../web/src/modules/productsCatalog.js';
-import { getCatalogVersion } from '../web/src/modules/productsCatalog.js';
 import {
   buildCatalogIndex,
   parseProduct,
