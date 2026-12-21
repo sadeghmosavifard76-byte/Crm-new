@@ -7,7 +7,7 @@
 
 import { esc, hasPermission } from '../core/security.js';
 import { faNumber } from '../core/jalali.js';
-import { openDialog } from '../ui/feedback.js';
+import { openDialog, showBusy, hideBusy } from '../ui/feedback.js';
 
 export const CHAT_HUB_TABS = Object.freeze([
   { id: 'support', icon: '🎧', label: 'مشتری / پشتیبانی' },
@@ -192,10 +192,13 @@ export function openChatHubModal(
     fullScreen: true,
     hideDefaultHeader: true,
     onMount: (bodyEl, close) => {
-      bodyEl.innerHTML = '<div class="fs-chat-shell"><div class="empty-state"><div class="brand-splash-spinner" aria-hidden="true"></div><strong>در حال بارگذاری گفتگوها...</strong></div></div>';
-      mountChatHubInto(bodyEl, ctx, { initialTab, initialTeamTab, initialChannelId, initialPeer, close }).catch(() => {
-        bodyEl.innerHTML = '<div class="empty-state"><strong>⚠️ خطا در بارگذاری گفتگوها</strong><p class="small muted">لطفاً دوباره تلاش کنید.</p></div>';
-      });
+      bodyEl.innerHTML = '<div class="fs-chat-shell"><div class="empty-state" aria-busy="true"><img src="./assets/emperor-logo-192.webp" alt="" class="app-busy-logo" width="48" height="48"/><strong>در حال بارگذاری گفتگوها...</strong></div></div>';
+      showBusy('در حال بارگذاری گفتگوها...');
+      mountChatHubInto(bodyEl, ctx, { initialTab, initialTeamTab, initialChannelId, initialPeer, close })
+        .catch(() => {
+          bodyEl.innerHTML = '<div class="empty-state"><strong>⚠️ خطا در بارگذاری گفتگوها</strong><p class="small muted">لطفاً دوباره تلاش کنید.</p></div>';
+        })
+        .finally(() => hideBusy());
     },
   });
 }

@@ -9478,15 +9478,16 @@ input[type="search"].input::placeholder,
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 5px;
-  padding-top: 4px;
+  gap: 8px;
+  padding-top: 6px;
   border-top: 1px dashed var(--border);
 }
 
 .op-outcome-btn {
-  min-height: 32px;
-  padding: 3px 8px;
-  font-size: 0.74rem;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 6px 12px;
+  font-size: 0.78rem;
   font-weight: 700;
 }
 
@@ -14118,12 +14119,18 @@ tr.is-next-turn-row td {
   justify-content: space-between;
   gap: 10px;
 }
+.inline-busy {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
 .toast-undo-btn {
   background: #d4af37;
   color: #2b0610;
   font-weight: 800;
-  min-height: 36px;
-  padding: 4px 12px;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 6px 14px;
   border: none;
   border-radius: 8px;
   cursor: pointer;

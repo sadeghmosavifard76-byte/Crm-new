@@ -223,7 +223,7 @@ export function openPromiseModal(ctx, { phone, name = '', channel = 'phone', onS
   });
 }
 
-function showUndoOutcomeToast(message, onUndo, onExpire, durationMs = 8000) {
+export function showUndoOutcomeToast(message, onUndo, onExpire, durationMs = 8000) {
   if (typeof document === 'undefined') {
     onExpire?.();
     return null;
@@ -339,7 +339,9 @@ export function handleQuickCallOutcome(
     }
   });
 
-  markQueueCustomerHandled(canon, { outcome: meta.key, byUser: actor, todayIso: today });
+  if (!deferFinalize) {
+    markQueueCustomerHandled(canon, { outcome: meta.key, byUser: actor, todayIso: today });
+  }
 
   const undoChanges = () => {
     ctx?.store?.update?.((s) => {
@@ -364,7 +366,7 @@ export function handleQuickCallOutcome(
           target.completedBy = snap.completedBy;
         }
       }
-      if (d.dailyHandled?.[today]) {
+      if (!deferFinalize && d.dailyHandled?.[today]) {
         const dayMap = { ...d.dailyHandled[today] };
         if (prevHandled) dayMap[canon] = prevHandled;
         else delete dayMap[canon];
@@ -375,25 +377,19 @@ export function handleQuickCallOutcome(
     if (typeof onUndo === 'function') onUndo({ phone: canon, outcome: meta.key });
   };
 
-  if (!deferFinalize) {
-    showUndoOutcomeToast(
-      `نتیجه «${meta.result}» ثبت شد.`,
-      undoChanges,
-      () => {
-        if (typeof onDone === 'function') onDone({ phone: canon, outcome: meta.key });
-      },
-      8000
-    );
-  } else {
-    showUndoOutcomeToast(
-      `نتیجه «${meta.result}» ثبت شد. پس از ۸ ثانیه از صف برداشته می‌شود.`,
-      undoChanges,
-      () => {
-        if (typeof onDone === 'function') onDone({ phone: canon, outcome: meta.key });
-      },
-      8000
-    );
-  }
+  showUndoOutcomeToast(
+    deferFinalize
+      ? `نتیجه «${meta.result}» ثبت شد. پس از ۸ ثانیه از صف برداشته می‌شود.`
+      : `نتیجه «${meta.result}» ثبت شد.`,
+    undoChanges,
+    () => {
+      if (deferFinalize) {
+        markQueueCustomerHandled(canon, { outcome: meta.key, byUser: actor, todayIso: today });
+      }
+      if (typeof onDone === 'function') onDone({ phone: canon, outcome: meta.key });
+    },
+    8000
+  );
   return true;
 }
 
@@ -605,8 +601,10 @@ export function bindOperatorCardEvents(container, ctx, { profilesByPhone = new M
       const name = outBtn.dataset.opName || '';
       const topic = outBtn.dataset.opTopic || 'پیگیری سفارش و ارسال';
       const card = outBtn.closest('[data-op-phone], tr[data-op-row]');
+      if (card?.classList.contains('is-undo-pending')) return;
       card?.classList.add('is-undo-pending');
-      outBtn.disabled = true;
+      const cardBtns = card ? Array.from(card.querySelectorAll('.op-outcome-btn')) : [outBtn];
+      cardBtns.forEach((b) => { b.disabled = true; });
       handleQuickCallOutcome(ctx, {
         phone,
         name,
@@ -615,7 +613,7 @@ export function bindOperatorCardEvents(container, ctx, { profilesByPhone = new M
         deferFinalize: true,
         onUndo: () => {
           card?.classList.remove('is-undo-pending');
-          outBtn.disabled = false;
+          cardBtns.forEach((b) => { b.disabled = false; });
         },
         onDone: () => {
           card?.remove();

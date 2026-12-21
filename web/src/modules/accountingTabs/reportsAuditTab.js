@@ -59,32 +59,36 @@ import { PAY_LABEL, ACC_LABEL, fmt, fmtShort, isMob, bindSubKpiTaps, SUB_PAGE_ST
 
 let repCommSort = 'comm_desc';
 let repCommLimit = SUB_PAGE_STEP;
+let repCommPage = 1;
 let repGrpSort = 'profit_desc';
 let repLtvSort = 'ltv_desc';
 let repLtvLimit = SUB_PAGE_STEP;
 let repAuditLimit = SUB_PAGE_STEP;
 let _repCacheKey = '';
 let _repCacheVal = null;
-
-function scheduleIdle(fn) {
-  if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
-    window.requestIdleCallback(fn, { timeout: 250 });
-  } else {
-    setTimeout(fn, 16);
-  }
-}
+let _commAsyncToken = 0;
 
 export function clearReportsAuditCache() {
   _repCacheKey = '';
   _repCacheVal = null;
+  repCommPage = 1;
+  Calc.clearCommissionCache?.();
 }
 
 export function renderReportsAuditTab(container, shared) {
   const { ctx, state, summary, accData, omMap, cxMap, role, masked } = shared;
   const rg = shared.reportsGroups;
-  const cacheKey = `${state?.rev || 0}|${summary?.startIso || ''}|${summary?.endIso || ''}|${summary?.rows?.length || 0}|${accData?.audit?.length || 0}|${getCatalogVersion()}`;
+  const commCfg = accData?.settings?.commission || {};
+  const commCfgKey = `${accData?.settings?.commissionOn || 'sales'}|${commCfg.defaultBp ?? 500}|${commCfg.floor ?? 0}|${commCfg.cap ?? 0}`;
+  const commCacheKey = rg?.commCacheKey || `${state?.rev || 0}|v${accRepo.version || 0}|${summary?.startIso || ''}|${summary?.endIso || ''}|${commCfgKey}`;
+  const cacheKey = `${state?.rev || 0}|v${accRepo.version || 0}|${summary?.startIso || ''}|${summary?.endIso || ''}|${summary?.rows?.length || 0}|${accData?.audit?.length || 0}|${getCatalogVersion()}|${commCfgKey}`;
+  const rowsCount = summary?.rows?.length || 0;
+  let needChunkedComm = false;
   if (!_repCacheVal || _repCacheKey !== cacheKey) {
     _repCacheKey = cacheKey;
+    repCommPage = 1;
+    const hasSyncComm = Boolean(rg?.commissions) || rowsCount <= 200;
+    needChunkedComm = !hasSyncComm;
     _repCacheVal = {
       bySeller: rg?.bySeller || Reports.groupBreakdown(summary.rows, (r) => r.order.seller || 'نامشخص'),
       byCat: rg?.byCat || Reports.groupBreakdown(summary.rows, (r) => detectProductCategory(r.order.product)),
@@ -99,7 +103,10 @@ export function renderReportsAuditTab(container, shared) {
           return `${cs.color || 'نامشخص'} · سایز ${cs.size || '—'}`;
         }).slice(0, 20),
       byReturnReason: shared.returnReasons || Calc.buildReturnReasonsReport(state.orders, accData, omMap),
-      rawCommissions: rg?.commissions || Calc.calculateSellerCommissions(summary.rows, accData.settings),
+      rawCommissions: hasSyncComm
+        ? (rg?.commissions || Calc.calculateSellerCommissions(summary.rows, accData.settings, { cacheKey: commCacheKey }))
+        : [],
+      commLoading: needChunkedComm,
       rawLtv: shared.ltvList || Reports.computeCustomerLtv(state.orders, accData, omMap, cxMap),
       pStats: buildProductStats(state.orders || [], {
         range: 'custom',
@@ -138,7 +145,13 @@ export function renderReportsAuditTab(container, shared) {
     if (repCommSort === 'orders_desc') return (b.orders || 0) - (a.orders || 0);
     return (b.commission || 0) - (a.commission || 0);
   });
-  const visibleCommissions = commissions.slice(0, repCommLimit);
+  const commTotalPages = Math.max(1, Math.ceil(commissions.length / SUB_PAGE_STEP));
+  repCommPage = Math.max(1, Math.min(repCommPage, commTotalPages));
+  const commPageStart = (repCommPage - 1) * SUB_PAGE_STEP;
+  const visibleCommissions =
+    repCommPage > 1
+      ? commissions.slice(commPageStart, commPageStart + SUB_PAGE_STEP)
+      : commissions.slice(0, repCommLimit);
 
   const ltvList = [..._repCacheVal.rawLtv].sort((a, b) => {
     if (repLtvSort === 'sales_desc') return (b.netSales || 0) - (a.netSales || 0);
@@ -348,6 +361,20 @@ export function renderReportsAuditTab(container, shared) {
           </tbody>
         </table>
       </div>
+      ${
+        _repCacheVal.commLoading
+          ? '<div class="empty-state" aria-busy="true"><img src="./assets/emperor-logo-192.webp" alt="" class="app-busy-logo" width="44" height="44"/><p class="small muted">در حال محاسبه پورسانت فروشندگان…</p></div>'
+          : ''
+      }
+      ${
+        commTotalPages > 1
+          ? `<div class="toolbar justify-between pad-xs" role="navigation" aria-label="صفحه‌بندی پورسانت">
+               <button type="button" class="btn btn-sm" id="rep-comm-prev" ${repCommPage <= 1 ? 'disabled' : ''}>صفحه قبل</button>
+               <span class="small muted">صفحه ${faNumber(repCommPage)} از ${faNumber(commTotalPages)} (${faNumber(commissions.length)} فروشنده)</span>
+               <button type="button" class="btn btn-sm" id="rep-comm-next" ${repCommPage >= commTotalPages ? 'disabled' : ''}>صفحه بعد</button>
+             </div>`
+          : ''
+      }
       ${renderLoadMoreFooter({ buttonId: 'rep-comm-more', shown: visibleCommissions.length, total: commissions.length, step: SUB_PAGE_STEP })}
     </div>
 
@@ -585,9 +612,23 @@ export function renderReportsAuditTab(container, shared) {
   container.querySelector('#rep-comm-sort')?.addEventListener('change', (ev) => {
     repCommSort = ev.target.value;
     repCommLimit = SUB_PAGE_STEP;
+    repCommPage = 1;
     renderReportsAuditTab(container, shared);
   });
+  container.querySelector('#rep-comm-prev')?.addEventListener('click', () => {
+    if (repCommPage > 1) {
+      repCommPage -= 1;
+      renderReportsAuditTab(container, shared);
+    }
+  });
+  container.querySelector('#rep-comm-next')?.addEventListener('click', () => {
+    if (repCommPage < commTotalPages) {
+      repCommPage += 1;
+      renderReportsAuditTab(container, shared);
+    }
+  });
   container.querySelector('#rep-comm-more')?.addEventListener('click', () => {
+    repCommPage = 1;
     repCommLimit += SUB_PAGE_STEP;
     renderReportsAuditTab(container, shared);
   });
@@ -653,16 +694,24 @@ export function renderReportsAuditTab(container, shared) {
       .catch(() => showToast('خطا در باز کردن فرم محصول.', 'bad'));
   });
 
-  // Yield heavy product-profit calculation cleanly so tab stays responsive on 7k+ orders
-  if (typeof scheduleIdle === 'function' && (state.orders?.length || 0) > 500) {
-    scheduleIdle(() => {
-      try {
-        showBusy('در حال آماده‌سازی آمار سود...');
-        hideBusy();
-      } catch {
-        hideBusy();
-      }
-    });
+  // Chunked 200-order commission calculation on cache miss for large periods
+  if (needChunkedComm && _repCacheVal.commLoading) {
+    const token = ++_commAsyncToken;
+    showBusy('در حال محاسبه پورسانت فروشندگان…');
+    Calc.calculateSellerCommissionsChunked(summary.rows, accData.settings, {
+      chunkSize: 200,
+      cacheKey: commCacheKey,
+    })
+      .then((res) => {
+        if (token !== _commAsyncToken || _repCacheKey !== cacheKey) return;
+        _repCacheVal.rawCommissions = res;
+        _repCacheVal.commLoading = false;
+        if (container.isConnected !== false) renderReportsAuditTab(container, shared);
+      })
+      .catch(() => {
+        if (token === _commAsyncToken && _repCacheVal) _repCacheVal.commLoading = false;
+      })
+      .finally(() => hideBusy());
   }
 
   container.querySelector('#rep-prod-csv')?.addEventListener('click', () => {

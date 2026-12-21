@@ -15,7 +15,7 @@ import { faNumber } from '../core/jalali.js';
 import { ordersMetaRepo } from '../core/ordersEngine.js';
 import { getActiveAdapter } from '../services/backendAdapter.js';
 import { resolveServerApiBase } from '../ui/invitePage.js';
-import { openDialog, showToast } from '../ui/feedback.js';
+import { openDialog, showToast, showBusy, hideBusy } from '../ui/feedback.js';
 import { accRepo } from '../core/accountingEngine.js';
 import { getCarriersList, validateTrackingTemplate, isBuiltInCarrierId } from '../core/carriers.js';
 import { THEME_PRESETS, readSavedThemePrefs } from '../core/themeEngine.js';
@@ -1775,20 +1775,26 @@ export function openMemberAccessEditor(
           if (sessionStore.isAuthenticated()) {
             isSaving = true;
             renderEditor();
-            const r = await saveMemberAccessToServer(
-              ctx.store,
-              {
-                name: finalName,
-                title: finalJob,
-                email: finalEmail,
-                role: serverRole,
-                permissions: finalPerms,
-                sections: finalSections,
-                roleKey: presetSel.roleKey,
-              },
-              { targetServerId: effectiveSrvId }
-            );
-            isSaving = false;
+            showBusy('در حال ذخیره دسترسی‌ها...');
+            let r;
+            try {
+              r = await saveMemberAccessToServer(
+                ctx.store,
+                {
+                  name: finalName,
+                  title: finalJob,
+                  email: finalEmail,
+                  role: serverRole,
+                  permissions: finalPerms,
+                  sections: finalSections,
+                  roleKey: presetSel.roleKey,
+                },
+                { targetServerId: effectiveSrvId }
+              );
+            } finally {
+              hideBusy();
+              isSaving = false;
+            }
             if (r.ok) {
               if (matchedLocal && r.user?.id && !matchedLocal.serverUserId) {
                 ctx.store.update((s) => {

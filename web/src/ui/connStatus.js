@@ -3,7 +3,7 @@
  * نسخه‌ی برنامه و دکمه‌ی همگام‌سازی فوری (lazy)
  */
 import { esc, hasPermission, sessionStore } from '../core/security.js';
-import { openDialog, closeDialog, showToast } from './feedback.js';
+import { openDialog, closeDialog, showToast, showBusy, hideBusy } from './feedback.js';
 import { getActiveAdapter, getSyncInfo } from '../services/backendAdapter.js';
 import { isAutoPushOn, setAutoPush, isAutoPushForced } from '../services/liveSync.js';
 
@@ -183,13 +183,15 @@ export function openConnStatusSheet(ctx) {
           </div>`;
         box.querySelector('#cs-sync')?.addEventListener('click', async (e) => {
           const b = e.currentTarget;
-          b.disabled = true;
           b.textContent = 'در حال همگام‌سازی…';
+          showBusy('در حال همگام‌سازی…', b);
           try {
             const res = await getActiveAdapter().pull({});
             showToast(res?.unchanged ? 'اطلاعات این دستگاه به‌روز است.' : 'همگام‌سازی انجام شد.', 'ok');
           } catch (err) {
             showToast(`همگام‌سازی نشد: ${err?.message || 'خطا'}`, 'error');
+          } finally {
+            hideBusy(b);
           }
           ctx.actions.refreshConnectionBadge?.();
           render();
@@ -198,7 +200,9 @@ export function openConnStatusSheet(ctx) {
           setAutoPush(e.target.checked);
           showToast(e.target.checked ? 'ارسال خودکار روشن شد.' : 'ارسال خودکار خاموش شد.', 'ok');
         });
-        box.querySelector('#cs-reload')?.addEventListener('click', async () => {
+        box.querySelector('#cs-reload')?.addEventListener('click', async (e) => {
+          const b = e.currentTarget;
+          showBusy('در حال بارگذاری نسخهٔ جدید…', b);
           try {
             const regs = (await navigator.serviceWorker?.getRegistrations?.()) || [];
             await Promise.all(regs.map((r) => r.update().catch(() => {})));
@@ -209,6 +213,8 @@ export function openConnStatusSheet(ctx) {
             }
           } catch {
             /* ignore */
+          } finally {
+            hideBusy(b);
           }
           window.location.reload();
         });

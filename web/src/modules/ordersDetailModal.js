@@ -458,7 +458,7 @@ export function openOrderDetailModalUnified(ctx, orderId, { onEdit, onMessage } 
                 ? `<div class="toolbar justify-end"><label class="btn btn-sm">＋ افزودن عکس<input type="file" id="od-photo-input" accept="image/jpeg,image/png,image/webp" hidden /></label></div>`
                 : ''
             }
-            <div id="od-photos-area"><p class="muted small">در حال بارگذاری عکس‌ها...</p></div>
+            <div id="od-photos-area"><p class="muted small inline-busy"><img src="./assets/emperor-logo-192.webp" alt="" class="app-busy-logo" width="32" height="32"/> در حال بارگذاری عکس‌ها...</p></div>
           </div>
         </details>
 
