@@ -28,8 +28,9 @@ test('Transparent video loader assets exist in web/assets/ and reusable loader e
   assert.match(html, /muted loop playsinline autoplay/);
   assert.match(html, /در حال بارگذاری\.\.\./);
 
-  // Entry/boot splash in index.html stays untouched (uses loading.mp4 / loading-poster.jpg)
+  // Entry/boot splash in index.html uses the original golden spinner (not the video loader)
   const idx = fs.readFileSync('web/index.html', 'utf8');
-  assert.match(idx, /loading\.mp4/);
-  assert.match(idx, /loading-poster\.jpg/);
+  assert.match(idx, /brand-splash-spinner/);
+  assert.doesNotMatch(idx, /loading\.mp4/);
+  assert.doesNotMatch(idx, /loading\.webm/);
 });
