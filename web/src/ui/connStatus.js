@@ -23,6 +23,7 @@ export async function paintConnBadge({ isLocal, cached, authed }) {
   const btn = document.getElementById('conn-status-btn');
   const dot = document.getElementById('conn-dot');
   const label = document.getElementById('conn-label');
+  const timeEl = document.getElementById('conn-time');
   if (!dot || !label) return;
   if (cached) lastHealthOk = true; // رویداد همگام‌سازی موفق = سرور در دسترس است
   else {
@@ -30,6 +31,7 @@ export async function paintConnBadge({ isLocal, cached, authed }) {
   }
   const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
   let text = 'محلی';
+  let shortTime = '';
   let title = 'حالت محلی (ذخیره روی دستگاه)';
   let cls = 'conn-dot';
   if (isLocal) {
@@ -44,8 +46,9 @@ export async function paintConnBadge({ isLocal, cached, authed }) {
     cls = 'conn-dot warn';
   } else {
     const last = getSyncInfo().lastSyncAt;
-    text = last ? `آنلاین ${clockFa(last)}` : 'آنلاین';
-    title = last ? `آنلاین — آخرین همگام‌سازی ساعت ${clockFa(last)}` : 'آنلاین و متصل به سرور';
+    shortTime = last ? clockFa(last) : '';
+    text = shortTime ? `آنلاین ${shortTime}` : 'آنلاین';
+    title = shortTime ? `آنلاین — آخرین همگام‌سازی ساعت ${shortTime}` : 'آنلاین و متصل به سرور';
     if (last && Date.now() - last > 15 * 60000) {
       cls = 'conn-dot warn';
       title += ' (بیش از ۱۵ دقیقه پیش)';
@@ -53,6 +56,10 @@ export async function paintConnBadge({ isLocal, cached, authed }) {
   }
   dot.className = cls;
   label.textContent = text;
+  if (timeEl) {
+    timeEl.textContent = shortTime;
+    timeEl.hidden = !shortTime;
+  }
   if (btn) {
     btn.title = title;
     btn.setAttribute('aria-label', title);

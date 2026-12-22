@@ -311,7 +311,7 @@ export const SIMPLE_ROLE_CARDS = Object.freeze([
     id: 'packer',
     icon: '📦',
     label: 'بسته‌بندی و ارسال',
-    serverRole: 'staff',
+    serverRole: 'packer',
     desc: 'فقط صف بسته‌بندی و ارسال. شماره و آدرس مشتری را نمی‌بیند.',
     points: [
       { ok: true, text: 'صف بسته‌بندی و ارسال' },
@@ -371,6 +371,7 @@ export function detectMatchingPreset(roleOrKey, permSet = null, serverRole = '')
   if (SIMPLE_ROLE_CARDS.some((c) => c.id === raw)) return raw;
   const sRole = String(serverRole || '').trim().toLowerCase();
   if (raw === 'accountant' || sRole === 'accountant') return 'accountant';
+  if (raw === 'packer' || sRole === 'packer') return 'packer';
   if (raw === 'viewer' || raw === 'none' || sRole === 'viewer') return 'viewer';
   if (permSet && permSet.size) {
     let bestId = 'operator';
@@ -1199,8 +1200,8 @@ export function buildMemberEditorHtml({
 
                   <div class="perm-priv-card ${draftPriv ? 'is-on' : ''}">
                     <div class="perm-priv-copy">
-                      <strong>🔒 اطلاعات خصوصی</strong>
-                      <p>مشتریان، تماس‌ها و حسابداری. خاموش = همه بسته است.</p>
+                      <strong>🔓 اجازهٔ دیدن بخش‌های خصوصی</strong>
+                      <p>روشن = مشتریان، تماس‌ها و حسابداری باز می‌شود. این گزینه شماره/آدرس را پنهان نمی‌کند.</p>
                     </div>
                     <button
                       type="button"

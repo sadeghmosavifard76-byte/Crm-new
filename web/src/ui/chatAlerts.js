@@ -165,6 +165,7 @@ export function markScopeRead(scopeKey, ts = Date.now()) {
   const normKey = raw.startsWith('dm:') ? `dm:${normalizeChatAccountName(raw.slice(3))}` : raw;
   const map = readJsonMap(getStorageKey(READ_PREFIX));
   const prev = Number(map[normKey] || 0);
+  const advanced = ts > prev;
   if (ts >= prev) {
     map[normKey] = ts;
     writeJsonMap(getStorageKey(READ_PREFIX), map);
@@ -178,7 +179,10 @@ export function markScopeRead(scopeKey, ts = Date.now()) {
     delete unreadCounts[raw];
     cleared = true;
   }
-  if (cleared) syncBadgeAndTitle({ pulse: false });
+  if (cleared || advanced) {
+    syncBadgeAndTitle({ pulse: false });
+    ctxRef?.actions?.refreshHeaderBadges?.();
+  }
 }
 
 export function computeTaskDueMs(task) {

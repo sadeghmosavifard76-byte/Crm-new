@@ -8,6 +8,7 @@
 import { esc, hasPermission, sessionStore } from '../core/security.js';
 import { faNumber } from '../core/jalali.js';
 import { openDialog, showToast, showBusy, hideBusy } from '../ui/feedback.js';
+import { renderVideoLoaderHtml } from '../ui/loader.js';
 import {
   MAX_PHOTOS_PER_PRODUCT,
   PHOTO_QUALITIES,
@@ -192,7 +193,7 @@ export function openProductPhotosModal(ctx, { productKey, productName = '', prod
         </div>
         <div id="pph-status" class="small muted pph-status" hidden></div>
         <div id="pph-grid" class="pph-grid">
-          <div class="small muted">در حال بارگذاری عکس‌ها...</div>
+          ${renderVideoLoaderHtml({ size: 'sm', inline: true, label: 'در حال بارگذاری عکس‌ها...' })}
         </div>
       </div>
     `,

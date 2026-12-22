@@ -9,11 +9,11 @@
  *
  * امکانات حفظ‌شده: اسکن بارکد/QR با دوربین، برچسب QR (فقط برای نقش دارای دسترسی تماس)،
  * گروه‌بندی تاشو، جستجو، فیلتر تاریخ، نمایش کارتی/جدولی.
- * امنیت: نقش مسئول بسته‌بندی هیچ اطلاعات تماس، مبلغ یا رسید پرداخت نمی‌بیند.
+ * امنیت: نقش بسته‌بند نام مشتری، شهر، مبلغ سفارش و رسیدهای غیرمخفی را می‌بیند؛ تلفن، آدرس، کد پستی، روش پرداخت، پلتفرم، خالص طلب و داده‌های CRM برای او مسدود است.
  */
 
 import { esc, can, sessionStore } from '../core/security.js';
-import { faNumber, formatCodeFa, displayJalali, normalizePersian, toJalaliISO } from '../core/jalali.js';
+import { faNumber, formatCodeFa, formatToman, displayJalali, normalizePersian, toJalaliISO } from '../core/jalali.js';
 import { ordersMetaRepo, computeOrderDelayDays } from '../core/ordersEngine.js';
 import { crmRepo } from '../core/crmEngine.js';
 import { accRepo } from '../core/accountingEngine.js';
@@ -252,7 +252,7 @@ export function renderPackingView(root, ctx, { skipMetaFetch = false } = {}) {
         const safePhone = isPacker || isMaskedField(o.phone) ? '' : o.phone || '';
         const safeDispPhone = isPacker || isMaskedField(o.displayPhone) ? '' : o.displayPhone || '';
         const safeAddr = isPacker || isMaskedField(o.address) ? '' : o.address || '';
-        const safeName = isPacker ? '' : o.customerName || '';
+        const safeName = o.customerName || '';
         hay = normalizePersian(
           `${o.oc} ${o.cc} ${safeName} ${safePhone} ${safeDispPhone} ${o.city || ''} ${safeAddr} ${o.product || ''} ${o.parcel?.barcode || o.barcode || ''} ${o.seller || ''} ${o.sups.join(' ')} ${o.manualNote?.t || o.notes || ''}`
         );
@@ -282,7 +282,7 @@ export function renderPackingView(root, ctx, { skipMetaFetch = false } = {}) {
         ? displayJalali(o.date)
         : pkBy === 'product'
           ? o.product || 'نامشخص'
-          : pkBy === 'name' && !isPacker
+          : pkBy === 'name'
             ? o.customerName || 'نامشخص'
             : detectedCity;
     if (!groups.has(key)) groups.set(key, []);
@@ -447,7 +447,7 @@ export function renderPackingView(root, ctx, { skipMetaFetch = false } = {}) {
                           classes: o._wfOv?.overdue ? 'wf-card-overdue' : '',
                           leadingHtml: `<label class="pk-done-chk"><input type="checkbox" data-pk="${esc(o.id)}" ${o.packed ? 'checked' : ''} ${canPack ? '' : 'disabled'} aria-label="تیک بسته شد سفارش ${formatCodeFa(o.oc || o.code)}" /><span>بسته شد</span></label>`,
                           codeHtml: `<span class="u-code-pill">#${formatCodeFa(o.oc || o.code)}</span>`,
-                          titleHtml: isPacker ? esc(o.product) : esc(o.customerName),
+                          titleHtml: esc(o.customerName || o.product || 'سفارش'),
                           statusHtml: `<span class="pill pill-${esc(stageMeta.tone)}">${esc(stageMeta.label)}</span>${o._wfOv?.overdue ? ` <span class="pill pill-bad">⏰ تأخیر</span>` : ''}`,
                           metaItems: [
                             `<span>📍 ${esc(o.detectedCity)}</span>`,
@@ -455,7 +455,8 @@ export function renderPackingView(root, ctx, { skipMetaFetch = false } = {}) {
                             `<span>مسئول: ${esc(o.seller || 'نامشخص')}</span>`,
                             `<span>مدت: ${formatDurationHoursFa(o._wfOv?.ageHours || 0)}</span>`,
                             `<span>تعداد: ${faNumber(qty)}</span>`,
-                          ],
+                            (o.amountToman || o.amount) ? `<span>مبلغ: ${formatToman(o.amountToman || o.amount || 0)}</span>` : '',
+                          ].filter(Boolean),
                           highlightHtml: `<span>👞 ${esc(o.product)} <span class="small muted">(${esc(o.color || '—')} / ${esc(o.size || '—')})</span></span>`,
                           financeHtml:
                             !isPacker && pay && (pay.hasRemaining || pay.status === 'platform_pending')
@@ -466,7 +467,7 @@ export function renderPackingView(root, ctx, { skipMetaFetch = false } = {}) {
                             <div class="toolbar gap-xs wrap">
                               <button type="button" class="btn btn-sm btn-primary" data-pk-wf="${esc(o.id)}">📋 پرونده</button>
                               ${!isPacker ? `<button type="button" class="btn btn-sm btn-gold" data-pk-barcode="${esc(o.id)}">📮 جزئیات / بارکد</button>` : ''}
-                              ${canPrintLabel && !addrMasked ? `<button type="button" class="btn btn-sm" data-pk-qr="${esc(o.id)}">🖨️ برچسب QR</button>` : ''}
+                              ${!isPacker && canPrintLabel && !addrMasked ? `<button type="button" class="btn btn-sm" data-pk-qr="${esc(o.id)}">🖨️ برچسب QR</button>` : ''}
                             </div>
                           `,
                         });
@@ -495,7 +496,7 @@ export function renderPackingView(root, ctx, { skipMetaFetch = false } = {}) {
                               <td><input type="checkbox" data-pk="${esc(o.id)}" ${o.packed ? 'checked' : ''} ${canPack ? '' : 'disabled'} aria-label="بسته‌بندی" /></td>
                               <td>
                                 <strong class="u-code-pill">#${formatCodeFa(o.oc || o.code)}</strong>
-                                <strong>${esc(isPacker ? o.product : o.customerName)}</strong>
+                                <strong>${esc(o.customerName || o.product || 'سفارش')}</strong>
                                 <div class="small muted show-sm-only">${esc(stageMeta.label)} · ${esc(o.detectedCity)}</div>
                               </td>
                               <td class="col-hide-sm">
@@ -506,7 +507,7 @@ export function renderPackingView(root, ctx, { skipMetaFetch = false } = {}) {
                               <td>
                                 <div class="toolbar gap-xs">
                                   <button type="button" class="btn btn-sm btn-primary" data-pk-wf="${esc(o.id)}">📋 پرونده</button>
-                                  ${canPrintLabel && !isMaskedField(o.address) ? `<button type="button" class="btn btn-sm" data-pk-qr="${esc(o.id)}">QR</button>` : ''}
+                                  ${!isPacker && canPrintLabel && !isMaskedField(o.address) ? `<button type="button" class="btn btn-sm" data-pk-qr="${esc(o.id)}">QR</button>` : ''}
                                 </div>
                               </td>
                             </tr>`;

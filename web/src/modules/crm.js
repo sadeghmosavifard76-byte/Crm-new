@@ -194,12 +194,23 @@ export function renderCrmView(root, ctx) {
 
 export function renderRecentCallCardHtml(c, { canCus = true } = {}) {
   const isTf = c?.via === 'telefonchy' || String(c?.topic || '').includes('تلفنچی');
+  const rawPh = String(c?.phone || '').trim();
+  const isMasked = /[*•]/.test(rawPh);
+  const displayPh = !rawPh ? 'شماره دریافت نشد' : isMasked ? rawPh : formatDisplayPhone(rawPh);
+  const safePh = displayPh === '—' ? 'شماره دریافت نشد' : displayPh;
+  const rawName = String(c?.customerName || '').trim();
+  const isUnknown = !rawName || rawName === 'شماره ناشناس' || rawName === 'ناشناس' || rawName === 'مخاطب خط تلفن';
+  const titleHtml = isUnknown
+    ? rawPh
+      ? `ناشناس · <bdi dir="ltr" class="bidi-phone">${esc(safePh)}</bdi>`
+      : 'ناشناس · شماره دریافت نشد'
+    : esc(rawName);
   return `
     <article class="order-card">
       <div class="order-card-top">
         <div>
-          <strong>${c.direction === 'inbound' ? '📲' : '📞'} ${esc(c.customerName)}</strong>
-          <div class="small muted"><span class="ltr">${esc(formatDisplayPhone(c.phone))}</span> · اپراتور: ${esc(c.operator)} · ${displayJalali(c.date)} ${esc(c.time || '')}</div>
+          <strong>${c.direction === 'inbound' ? '📲' : '📞'} ${titleHtml}</strong>
+          <div class="small muted"><bdi dir="ltr" class="bidi-phone">${esc(safePh)}</bdi> · اپراتور: ${esc(c.operator)} · ${displayJalali(c.date)} ${esc(c.time || '')}</div>
         </div>
         <div class="toolbar gap-xs">
           ${isTf ? '<span class="pill pill-info">📞 ورودی تلفنچی</span>' : ''}

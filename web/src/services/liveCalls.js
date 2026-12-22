@@ -68,7 +68,6 @@ function renderBanner() {
     return;
   }
   const { call, info } = current;
-  const name = info?.name || 'مشتری ناشناس';
   const tier = TIER_LABEL[info?.tier] || '';
   const lo = info?.lastOrder;
   const rows = [];
@@ -80,14 +79,19 @@ function renderBanner() {
   } else {
     rows.push('<span class="muted">این شماره هنوز در سامانه ثبت نشده است.</span>');
   }
+  const rawPhone = String(call.localPhone || call.phone || '').trim();
+  const phoneLabel = rawPhone || 'شماره دریافت نشد';
+  const isUnknown = !info?.name;
+  const whoHtml = isUnknown
+    ? `<strong>ناشناس · <bdi dir="ltr" class="bidi-phone">${esc(phoneLabel)}</bdi></strong>`
+    : `<strong>${esc(info.name)}</strong> <span class="ltr">${esc(phoneLabel)}</span>`;
   el.innerHTML = `
     <div class="lcb-head">
       <span class="lcb-state lcb-${esc(call.state)}">${esc(STATE_LABEL[call.state] || '')}</span>
       <button type="button" class="lcb-x" data-lcb="close" aria-label="بستن">✕</button>
     </div>
     <div class="lcb-who">
-      <strong>${esc(name)}</strong>
-      <span class="ltr">${esc(call.localPhone || call.phone)}</span>
+      ${whoHtml}
       ${tier ? `<span class="lcb-tier">${esc(tier)}</span>` : ''}
     </div>
     <div class="lcb-rows">${rows.join('')}</div>

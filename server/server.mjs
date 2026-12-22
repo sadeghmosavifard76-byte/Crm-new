@@ -73,6 +73,7 @@ import {
   isOrderOwnedByUser,
   hasExplicitOrderOwner,
   stripOrderForPacker,
+  redactCustomerPiiForPacker,
   applyWorkflowTransition,
 } from './workflowEngine.mjs';
 import { createWorkflowAttachmentStore } from './workflowAttachments.mjs';
@@ -2155,14 +2156,26 @@ async function handleLiveApi(req, res, pathname) {
                 },
               };
             }
+            if (meRole === 'packer') {
+              return {
+                ...e,
+                workflow: {
+                  ...wf,
+                  reason: redactCustomerPiiForPacker(wf.reason || ''),
+                  preview: redactCustomerPiiForPacker(wf.preview || ''),
+                },
+              };
+            }
             return e;
           }
           if (e.type !== 'chat') return canSeeCalls ? e : null;
           if (!canSeeChat) return null;
           const ch = e.chat || {};
+          if (meRole === 'packer' && String(ch.channelId || '').toLowerCase() === 'ch_support') return null;
           if (ch.from && operatorMatches(ch.from, meName)) return null;
           if (ch.dmTo && !operatorMatches(ch.dmTo, meName) && !canSupChat) return null;
-          return { ...e, chat: { id: ch.id, from: ch.from, channelId: ch.channelId, preview: ch.preview, toMe: Boolean(ch.dmTo && operatorMatches(ch.dmTo, meName)) } };
+          const safePreview = meRole === 'packer' ? redactCustomerPiiForPacker(ch.preview || '') : ch.preview;
+          return { ...e, chat: { id: ch.id, from: ch.from, channelId: ch.channelId, preview: safePreview, toMe: Boolean(ch.dmTo && operatorMatches(ch.dmTo, meName)) } };
         })
         .filter((e) => e && (e.type === 'chat' || e.type === 'workflow' || scopeCalls([e.call || {}]).length > 0));
     const reply = (items) => sendJson(req, res, 200, { seq: liveSeq, items: scopeEvents(items), active });
@@ -3080,8 +3093,8 @@ async function handleApi(req, res, pathname) {
           color: bc.color || o.color || '',
           size: bc.size || o.size || '',
           qty: bc.qty || 1,
-          reason: bc.reason || '',
-          note: bc.note || '',
+          reason: wfRole === 'packer' ? redactCustomerPiiForPacker(bc.reason || '') : (bc.reason || ''),
+          note: wfRole === 'packer' ? redactCustomerPiiForPacker(bc.note || '') : (bc.note || ''),
           followUpDate: bc.followUpDate || '',
           responsibleSeller: bc.responsibleSeller || o.seller || 'نامشخص',
           photos: Array.isArray(bc.photos) ? bc.photos : [],
@@ -3165,6 +3178,7 @@ async function handleApi(req, res, pathname) {
         dataBase64: body?.dataBase64,
         fileName: body?.fileName,
         kind: body?.kind,
+        hideFromPacker: Boolean(body?.hideFromPacker),
         order,
         user,
       });
@@ -3662,18 +3676,7 @@ async function handleApi(req, res, pathname) {
       : rawLinks;
     const maskOpts = getMaskOptionsForRole(user);
     const safeLinks = packerMode || maskOpts.maskPhone || maskOpts.maskAddress
-      ? scopedLinks.map((item) => {
-          const s = sanitizeLinkOrderForRole(item, user);
-          if (!packerMode) return s;
-          const copy = { ...s };
-          delete copy.amount;
-          delete copy.deposit;
-          delete copy.receipt;
-          delete copy.receiptUrl;
-          delete copy.receiptImg;
-          delete copy.paymentReceipt;
-          return copy;
-        })
+      ? scopedLinks.map((item) => sanitizeLinkOrderForRole(item, user))
       : scopedLinks;
     return sendJson(req, res, 200, {
       ok: true,

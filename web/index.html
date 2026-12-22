@@ -37,7 +37,7 @@
       </div>
       <h2 class="brand-splash-title">امپراطور پنل</h2>
       <p class="brand-splash-sub">Emperor Panel · مدیریت سفارش‌ها، ارسال و مشتری‌ها</p>
-      <div class="brand-splash-spinner" aria-hidden="true"></div>
+      <span class="emp-vloader is-lg" aria-hidden="true"><video src="./assets/loading.mp4" poster="./assets/loading-poster.jpg" class="emp-vloader-media" muted loop playsinline autoplay preload="metadata"></video></span>
       <div class="boot-bar" id="boot-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="5"><i id="boot-bar-fill"></i></div>
       <p class="boot-label" id="boot-label">در حال آماده‌سازی…</p>
     </div>
@@ -75,6 +75,7 @@
         >
           <span class="conn-dot" id="conn-dot"></span>
           <span id="conn-label">محلی</span>
+          <span class="conn-time" id="conn-time" aria-hidden="true"></span>
         </button>
 
         <button

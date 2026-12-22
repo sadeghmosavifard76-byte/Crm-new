@@ -258,14 +258,29 @@ export function reminderCompositeKey(r) {
 /**
  * نمایش استاندارد 09xxxxxxxxx برای خوانایی
  */
+export function isMaskedPhoneValue(raw) {
+  const s = String(raw || '').trim();
+  return Boolean(s && /[*•]/.test(s));
+}
+
 export function formatDisplayPhone(canonOrRaw) {
+  const rawStr = String(canonOrRaw || '').trim();
+  if (isMaskedPhoneValue(rawStr)) return rawStr;
   if (typeof canonOrRaw === 'string' && canonOrRaw.length === 12 && CANON_989_RE.test(canonOrRaw)) {
     return `0${canonOrRaw.slice(2)}`;
   }
   const c = toCanonicalPhone(canonOrRaw);
   if (c) return `0${c.slice(2)}`;
-  const d = toLatinDigits(String(canonOrRaw || '')).replace(/\D/g, '');
+  const d = toLatinDigits(rawStr).replace(/\D/g, '');
   return d || '—';
+}
+
+export function formatCallPhoneDisplay(rawPhone) {
+  const rawStr = String(rawPhone || '').trim();
+  if (!rawStr) return 'شماره دریافت نشد';
+  if (isMaskedPhoneValue(rawStr)) return rawStr;
+  const formatted = formatDisplayPhone(rawStr);
+  return formatted && formatted !== '—' ? formatted : 'شماره دریافت نشد';
 }
 
 /**

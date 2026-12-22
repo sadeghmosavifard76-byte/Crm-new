@@ -1,6 +1,7 @@
 import { esc } from '../core/security.js';
+import { renderVideoLoaderHtml } from './loader.js';
 let _busyN=0;let _busyEl=null;
-export function showBusy(txt='در حال انجام...',btn=null){_busyN+=1;if(btn)btn.disabled=true;if(typeof document==='undefined')return;if(!_busyEl||!_busyEl.isConnected){_busyEl=document.createElement('div');_busyEl.id='app-busy-overlay';_busyEl.className='app-busy-overlay';_busyEl.setAttribute('role','status');_busyEl.setAttribute('aria-live','polite');_busyEl.innerHTML='<div class="app-busy-card"><img src="./assets/emperor-logo-192.webp" alt="" class="app-busy-logo" width="52" height="52"/><span id="app-busy-txt"></span></div>';document.body.appendChild(_busyEl);}const t=_busyEl.querySelector('#app-busy-txt');if(t)t.textContent=txt;_busyEl.hidden=false;}
+export function showBusy(txt='در حال انجام...',btn=null){_busyN+=1;if(btn)btn.disabled=true;if(typeof document==='undefined')return;if(!_busyEl||!_busyEl.isConnected){_busyEl=document.createElement('div');_busyEl.id='app-busy-overlay';_busyEl.className='app-busy-overlay';_busyEl.setAttribute('role','status');_busyEl.setAttribute('aria-live','polite');_busyEl.innerHTML=`<div class="app-busy-card">${renderVideoLoaderHtml({size:'md'})}<span id="app-busy-txt"></span></div>`;document.body.appendChild(_busyEl);}const t=_busyEl.querySelector('#app-busy-txt');if(t)t.textContent=txt;_busyEl.hidden=false;}
 export function hideBusy(btn=null){if(btn)btn.disabled=false;_busyN=Math.max(0,_busyN-1);if(_busyN===0&&_busyEl)_busyEl.hidden=true;}
 export function showToast(message, tone = 'default', durationMs = 3200) {
   if (typeof document === 'undefined') return;

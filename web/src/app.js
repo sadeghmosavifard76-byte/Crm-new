@@ -5,6 +5,7 @@ import { esc, hasPermission, can, sessionStore, resolveUserDisplayName } from '.
 import { faNumber, todayLongPersian, daysUntilJalaliBirthday, toJalaliISO } from './core/jalali.js';
 import { getActiveAdapter } from './services/backendAdapter.js';
 import { showToast, closeDialog, pushOverlayHistory } from './ui/feedback.js';
+import { renderVideoLoaderHtml } from './ui/loader.js';
 import { NAV_ROUTES, DIAL_PERMS, resolveRouteKey, buildPrimaryNavHtml, buildBottomNavHtml, loadBnavPref } from './core/navMap.js';
 
 const moduleCache = new Map();
@@ -491,18 +492,20 @@ function updateHeaderAndBadges() {
   }
 
   const tN = Number(openTasks || 0), sN = Number(openSupport || 0);
+  const uChat = chatAlertsMod ? chatAlertsMod.countUnreadFromState(store.getState()) : 0;
   const setB = (id, n) => { const el = document.getElementById(id); if (el) { el.textContent = n > 99 ? '۹۹+' : faNumber(n); el.hidden = !n; } };
-  setB('chat-hub-unread-badge', tN + (chatAlertsMod ? chatAlertsMod.countUnreadFromState(store.getState()) : 0));
+  const setCardB = (id, n, cls) => {
+    const c = document.getElementById(id); if (!c) return;
+    let b = c.querySelector('.today-chat-badge');
+    if (n && !b) { b = document.createElement('span'); b.className = `today-chat-badge${cls}`; c.querySelector('.today-chat-arrow')?.remove(); c.appendChild(b); }
+    if (b) { b.textContent = faNumber(n); b.hidden = !n; }
+  };
+  setB('chat-hub-unread-badge', tN + uChat);
   setB('support-hub-unread-badge', sN);
   setB('bnav-badge-support', sN);
-  setB('bnav-badge-team', tN + (chatAlertsMod ? chatAlertsMod.countUnreadFromState(store.getState()) : 0));
-  const tcard = document.getElementById('today-open-team-chat');
-  if (tcard) {
-    const n = tN + (chatAlertsMod ? chatAlertsMod.countUnreadFromState(store.getState()) : 0);
-    let b = tcard.querySelector('.today-chat-badge');
-    if (n && !b) { b = document.createElement('span'); b.className = 'today-chat-badge is-gold'; tcard.querySelector('.today-chat-arrow')?.remove(); tcard.appendChild(b); }
-    if (b) { b.textContent = faNumber(n); b.hidden = !n; }
-  }
+  setB('bnav-badge-team', tN + uChat);
+  setCardB('today-open-team-chat', tN + uChat, ' is-gold');
+  setCardB('today-open-support-chat', sN, '');
 
   const setHidden = (id, hide) => {
     const el = document.getElementById(id);
@@ -589,7 +592,7 @@ function renderUserMenuPopover() {
 }
 
 function renderLoadingPlaceholder(root, title, subtitle = 'لطفاً چند لحظه صبر کنید...') {
-  root.innerHTML = `<section class="panel empty-state" aria-busy="true" aria-live="polite"><img src="./assets/emperor-logo-192.webp" alt="" class="app-busy-logo" width="48" height="48"/><strong>در حال بارگذاری ${esc(title)}...</strong><p class="small muted">${esc(subtitle)}</p></section>`;
+  root.innerHTML = `<section class="panel empty-state" aria-busy="true" aria-live="polite">${renderVideoLoaderHtml({ size: 'md' })}<strong>در حال بارگذاری ${esc(title)}...</strong><p class="small muted">${esc(subtitle)}</p></section>`;
 }
 
 const routeSyncInFlight = new Map();
@@ -638,8 +641,9 @@ function syncNavFromMap(role, queueCount = 0) {
   const bNav = document.getElementById('bottom-nav');
   if (bNav) {
     const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
-    const res = buildBottomNavHtml(role, hasPermission, vw, currentRoute);
-    const sig = `${role.role}:${vw <= 360 ? 'xs' : 'sm'}:${(loadBnavPref() || []).join(',')}`;
+    const u = sessionStore.getUser()?.id || sessionStore.getUser()?.email || '';
+    const res = buildBottomNavHtml(role, hasPermission, vw, currentRoute, u);
+    const sig = `${u}:${role.role}:${vw <= 360 ? 'xs' : 'sm'}:${(loadBnavPref(u) || []).join(',')}`;
     if (bNav.dataset.sig !== sig) {
       bNav.innerHTML = res.html;
       bNav.dataset.sig = sig;

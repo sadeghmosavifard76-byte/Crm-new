@@ -19,6 +19,8 @@ import {
   crmRepo,
   toCanonicalPhone,
   formatDisplayPhone,
+  formatCallPhoneDisplay,
+  isMaskedPhoneValue,
   addDaysToJalali,
   daysBetweenJalali,
   DEFAULT_PROMISE_HOURS,
@@ -445,8 +447,21 @@ export function renderOperatorCardHtml(itemOrProfile, opts = {}) {
   const q = isQueueItem ? itemOrProfile : null;
 
   const phone = q?.phone || p?.phone || '';
-  const displayPhone = q?.displayPhone || p?.displayPhone || formatDisplayPhone(phone);
-  const name = q?.name || p?.name || 'مخاطب';
+  const rawDisplayPhone = q?.displayPhone || p?.displayPhone || '';
+  const isMasked = isMaskedPhoneValue(phone) || isMaskedPhoneValue(rawDisplayPhone);
+  const displayPhone = isMasked
+    ? (isMaskedPhoneValue(rawDisplayPhone) ? rawDisplayPhone : String(phone).trim())
+    : formatCallPhoneDisplay(rawDisplayPhone || phone);
+  const hasRealPhone = Boolean(!isMasked && displayPhone && displayPhone !== 'شماره دریافت نشد' && displayPhone !== '—');
+  const rawName = String(q?.name || p?.name || '').trim();
+  const isUnknown = !rawName || rawName === 'شماره ناشناس' || rawName === 'ناشناس' || rawName === 'مخاطب' || rawName === 'مخاطب خط تلفن';
+  const name = isUnknown ? 'ناشناس' : rawName;
+  const titleHtml = isUnknown
+    ? `ناشناس · <bdi dir="ltr" class="bidi-phone">${esc(displayPhone)}</bdi>`
+    : esc(name);
+  const phoneSubHtml = !isUnknown
+    ? `<div class="small muted op-card-phone"><bdi dir="ltr" class="bidi-phone">${esc(displayPhone)}</bdi></div>`
+    : '';
   const primary = q?.primaryReason || null;
   const extraReasons = (q?.reasons || []).slice(1, 4);
   const vias = Array.isArray(q?.vias) ? q.vias : [];
@@ -509,10 +524,11 @@ export function renderOperatorCardHtml(itemOrProfile, opts = {}) {
           <div class="op-line-1">
             ${turnNumber ? `<span class="op-turn-badge" aria-label="نوبت ${faNumber(turnNumber)}">${faNumber(turnNumber)}</span>` : ''}
             ${isNext && turnNumber ? '<span class="op-next-tag">بعدی</span>' : ''}
-            <strong class="op-card-name">${esc(name)}</strong>
+            <strong class="op-card-name">${titleHtml}</strong>
             ${p ? renderTierBadgeButton(p.tierInfo || { orderCount: p.orderCount, totalAmount: p.netSales }, { compact: true, customerName: name }) : ''}
             ${primary ? `<span class="pill pill-${esc(primary.tone)}">${esc(primary.label)}</span>` : ''}
           </div>
+          ${phoneSubHtml}
           ${primary?.text ? renderReasonBlockHtml(primary.text) : ''}
         </div>
         <details class="op-card-kebab">
@@ -571,7 +587,7 @@ export function renderOperatorCardHtml(itemOrProfile, opts = {}) {
       }
 
       <div class="op-primary-acts">
-        ${displayPhone ? `<a class="btn btn-primary op-act-btn" href="${esc(`tel:${displayPhone.replace(/[^+\d]/g, '')}`)}">📞 تماس</a>` : ''}
+        ${hasRealPhone ? `<a class="btn btn-primary op-act-btn" href="${esc(`tel:${displayPhone.replace(/[^+\d]/g, '')}`)}">📞 تماس</a>` : ''}
         ${
           canCreateCall
             ? `<button type="button" class="btn btn-gold op-act-btn" data-q-log="${esc(phone)}" data-q-name="${esc(name)}" data-q-topic="${esc(primary?.suggestedTopic || 'پیگیری سفارش و ارسال')}">📝 ثبت گزارش</button>`

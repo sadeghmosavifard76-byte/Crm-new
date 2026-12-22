@@ -116,10 +116,16 @@ let queueDetailsOpen = false;
 
 function renderCallOnlyQueueCardHtml(row, { canCreateCall = true, openDetails = false, turnNumber = 0, isNext = false } = {}) {
   const primary = row.primaryReason;
-  const phone = String(row.phone || '');
-  const displayPhone = formatDisplayPhone(phone);
-  const telHref = displayPhone ? `tel:${displayPhone.replace(/[^+\d]/g, '')}` : '';
-  const name = String(row.name || 'مخاطب');
+  const phone = String(row.phone || '').trim();
+  const isMasked = /[*•]/.test(phone);
+  const rawDisplay = !phone ? 'شماره دریافت نشد' : isMasked ? phone : formatDisplayPhone(phone);
+  const displayPhone = rawDisplay === '—' ? 'شماره دریافت نشد' : rawDisplay;
+  const canTel = Boolean(!isMasked && displayPhone && displayPhone !== 'شماره دریافت نشد');
+  const telHref = canTel ? `tel:${displayPhone.replace(/[^+\d]/g, '')}` : '';
+  const rawName = String(row.name || '').trim();
+  const isUnknown = !rawName || rawName === 'شماره ناشناس' || rawName === 'ناشناس' || rawName === 'مخاطب';
+  const name = isUnknown ? 'ناشناس' : rawName;
+  const titleHtml = isUnknown ? `ناشناس · <bdi dir="ltr" class="bidi-phone">${esc(displayPhone)}</bdi>` : esc(name);
   const nextFlag = Boolean(isNext || turnNumber === 1);
   const toneClass =
     primary?.tone === 'bad'
@@ -136,10 +142,10 @@ function renderCallOnlyQueueCardHtml(row, { canCreateCall = true, openDetails = 
         <div class="op-line-1">
           ${turnNumber ? `<span class="op-turn-badge" aria-label="نوبت ${faNumber(turnNumber)}">${faNumber(turnNumber)}</span>` : ''}
           ${nextFlag && turnNumber ? '<span class="op-next-tag">بعدی</span>' : ''}
-          <strong class="op-card-name">${esc(name)}</strong>
+          <strong class="op-card-name">${titleHtml}</strong>
           ${primary ? `<span class="pill pill-${esc(primary.tone)}">${esc(primary.label)}</span>` : ''}
         </div>
-        <div class="small muted ltr mono"><bdi dir="ltr" class="bidi-phone">${esc(displayPhone || '—')}</bdi></div>
+        ${!isUnknown ? `<div class="small muted ltr mono"><bdi dir="ltr" class="bidi-phone">${esc(displayPhone)}</bdi></div>` : ''}
         ${primary?.text ? renderReasonBlockHtml(primary.text) : ''}
       </div>
       <div class="op-callonly-acts">
@@ -158,8 +164,11 @@ function renderQueueTableRowHtml(row, { canCreateCall = true, canMessage = true,
   const p = row.profile;
   const primary = row.primaryReason;
   const isTf = row.isTelefonchy || row.vias?.includes('telefonchy');
-  const displayPhone = formatDisplayPhone(row.phone);
-  const telHref = displayPhone ? `tel:${displayPhone.replace(/[^+\d]/g, '')}` : '';
+  const rawPh = String(row.phone || '').trim();
+  const isMasked = /[*•]/.test(rawPh);
+  const rawDisplay = !rawPh ? 'شماره دریافت نشد' : isMasked ? rawPh : formatDisplayPhone(rawPh);
+  const displayPhone = rawDisplay === '—' ? 'شماره دریافت نشد' : rawDisplay;
+  const telHref = !isMasked && displayPhone !== 'شماره دریافت نشد' ? `tel:${displayPhone.replace(/[^+\d]/g, '')}` : '';
   const nextFlag = Boolean(isNext || turnNumber === 1);
   return `<tr data-op-row="${esc(row.phone)}" class="${nextFlag && turnNumber ? 'is-next-turn-row' : ''}">
     <td>

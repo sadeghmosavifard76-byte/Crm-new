@@ -493,6 +493,7 @@ function openParcelEditModal(ctx, parcelId, onDone) {
   const curSup = parcel.supplierId ?? '';
   const curCost = parcel.postageCost !== undefined && parcel.postageCost !== null ? String(parcel.postageCost) : '';
   const curPaidBySup = Boolean(parcel.postagePaidBySupplier);
+  const existingPayable = accRepo.getSupplierPostagePayableByBarcode(parcel.barcode);
 
   openDialog({
     title: '✏️ ویرایش مرسوله و هزینه ارسال',
@@ -531,6 +532,18 @@ function openParcelEditModal(ctx, parcelId, onDone) {
             </label>
           </div>
         </div>
+        ${
+          existingPayable
+            ? `<div class="panel pad-sm stack gap-xs">
+                 <strong class="small">↩️ حذف دستی بدهی هزینه ارسال ثبت‌شده (${esc(formatToman(existingPayable.amount))})</strong>
+                 <p class="small muted">در صورت مرجوعی یا لغو سفارش، بدهی پست باقی می‌ماند و فقط با دلیل مشخص و ثبت در گزارش حسابرسی قابل حذف دستی است.</p>
+                 <div class="toolbar gap-xs">
+                   <input class="input flex-1" id="pe-rev-reason" placeholder="دلیل حذف دستی بدهی پست (الزامی)..." />
+                   <button type="button" class="btn btn-sm btn-danger" id="pe-rev-btn">حذف بدهی پست</button>
+                 </div>
+               </div>`
+            : ''
+        }
         <div id="pe-err" class="small bad-text" hidden></div>
         <div class="toolbar justify-end gap-xs">
           <button type="submit" class="btn btn-primary">💾 ذخیره تغییرات</button>
@@ -547,6 +560,41 @@ function openParcelEditModal(ctx, parcelId, onDone) {
         }
         showToast(msg, 'bad');
       };
+      body.querySelector('#pe-rev-btn')?.addEventListener('click', () => {
+        if (!existingPayable) return;
+        if (errEl) errEl.hidden = true;
+        const revReason = String(body.querySelector('#pe-rev-reason')?.value || '').trim();
+        if (!revReason) {
+          showErr('ثبت دلیل برای حذف دستی بدهی هزینه ارسال الزامی است.');
+          body.querySelector('#pe-rev-reason')?.focus();
+          return;
+        }
+        const actorName = ctx.store.getState().settings?.operatorName || 'کاربر';
+        try {
+          accRepo.reverseSupplierPostagePayable(
+            {
+              parcelId: parcel.id,
+              barcode: parcel.barcode,
+              expectedVersion: existingPayable.version,
+              reason: revReason,
+              requireReason: true,
+            },
+            { actor: actorName }
+          );
+        } catch (err) {
+          showErr(err?.message || 'خطا در حذف دستی بدهی هزینه ارسال');
+          return;
+        }
+        ctx.store.update((s) => {
+          const target = s.parcels.find((p) => p && p.id === parcel.id);
+          if (!target) return;
+          target.postageCost = 0;
+          target.postageReversalReason = revReason;
+        }, `حذف دستی بدهی پست ${parcel.barcode}: ${revReason}`);
+        showToast('بدهی هزینه ارسال با دلیل ثبت و در گزارش حسابرسی ذخیره شد.', 'ok');
+        close();
+        if (typeof onDone === 'function') onDone();
+      });
       form?.addEventListener('submit', (ev) => {
         ev.preventDefault();
         if (errEl) errEl.hidden = true;
@@ -705,7 +753,8 @@ export function openReceiptImportModal(ctx) {
         ...r,
         postageRaw: r.postageRaw ?? '',
         postageUnit: r.postageUnit ?? '',
-        postageCost: r.postageCost ?? '',
+        postageSuggestedCost: r.postageSuggestedCost ?? r.postageCost ?? '',
+        postageCost: '',
         postagePaidBySupplier: r.postagePaidBySupplier !== undefined ? Boolean(r.postagePaidBySupplier) : batchPaidBySupplier,
         postageOverride: Boolean(r.postageOverride),
       };
@@ -742,12 +791,22 @@ export function openReceiptImportModal(ctx) {
     const needsUnitConfirm = Boolean(r.postageRaw) && !r.postageUnit;
     const isRialExtracted = Boolean(r.postageRaw) && r.postageUnit === 'rial';
     const needsFill = Boolean(batchSupplierId && batchSupplierId !== PARCEL_SUPPLIER_SELF && !r.postagePaidBySupplier && String(r.postageCost ?? '').trim() === '');
+    const hasSuggestion = Boolean(r.postageSuggestedCost) && String(r.postageCost ?? '').trim() === '';
+    const sugLabel = isRialExtracted
+      ? `پیشنهاد از رسید: ${faNumber(r.postageSuggestedCost)} تومان (از ${esc(r.postageRaw)} ریال ÷ ۱۰)`
+      : `پیشنهاد از رسید: ${faNumber(r.postageSuggestedCost)} تومان`;
     return `
       <div class="form-grid-2 mt-1">
         <div class="field">
           <label for="${idPrefix}-postage">هزینه ارسال (تومان)${needsFill ? ' *' : ''}</label>
-          <input class="input ltr ${needsFill ? 'input-warn' : ''}" id="${idPrefix}-postage" data-rcp-postage="${idx}" inputmode="numeric" placeholder="خالی = باید پر شود یا ۰" value="${esc(r.postageCost ?? '')}" />
-          ${isRialExtracted ? `<div class="small muted">استخراج‌شده از رسید: ${esc(r.postageRaw)} ریال (تبدیل به تومان ÷ ۱۰)</div>` : ''}
+          <input class="input ltr ${needsFill ? 'input-warn' : ''}" id="${idPrefix}-postage" data-rcp-postage="${idx}" inputmode="numeric" placeholder="ورود دستی الزامی (یا ۰)" value="${esc(r.postageCost ?? '')}" />
+          ${
+            hasSuggestion
+              ? `<div class="toolbar gap-xs mt-1">
+                   <button type="button" class="btn btn-xs btn-gold" data-rcp-apply-sug="${idx}">اعمال ${sugLabel}</button>
+                 </div>`
+              : ''
+          }
           ${
             needsUnitConfirm
               ? `<div class="toolbar gap-xs mt-1">
@@ -1325,6 +1384,14 @@ export function openReceiptImportModal(ctx) {
             renderPreview();
           });
         });
+        previewEl.querySelectorAll('[data-rcp-apply-sug]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const row = stagedRows[Number(btn.dataset.rcpApplySug)];
+            if (!row || !row.postageSuggestedCost) return;
+            row.postageCost = String(row.postageSuggestedCost);
+            renderPreview();
+          });
+        });
         previewEl.querySelectorAll('[data-rcp-unit-toman]').forEach((btn) => {
           btn.addEventListener('click', () => {
             const row = stagedRows[Number(btn.dataset.rcpUnitToman)];
@@ -1395,7 +1462,8 @@ export function openReceiptImportModal(ctx) {
             phone: ex.phone || '',
             postageRaw: ex.postageRaw ?? r.postageRaw ?? '',
             postageUnit: ex.postageUnit ?? r.postageUnit ?? '',
-            postageCost: ex.postageCost ?? r.postageCost ?? '',
+            postageSuggestedCost: ex.postageCost ?? r.postageSuggestedCost ?? '',
+            postageCost: '',
           };
         });
         oneIdx = 0;

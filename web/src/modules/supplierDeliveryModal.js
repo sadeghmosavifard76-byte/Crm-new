@@ -18,6 +18,7 @@ import { saveReceiptPhoto, getReceiptPhoto } from '../services/photoStore.js';
 import { openCameraScannerModal } from '../services/cameraScanner.js';
 import { generatePersianPdfBytes } from '../services/pdfExportService.js';
 import { openDialog, showToast } from '../ui/feedback.js';
+import { renderVideoLoaderHtml } from '../ui/loader.js';
 import { renderCarrierBadgeHtml, renderTrackingButtonHtml } from '../ui/carrierUi.js';
 
 function fmtToman(n, masked = false) {
@@ -710,7 +711,7 @@ export function openDeliveryGalleryModal({
         <div class="stack gap-xs">
           <strong class="small">تصاویر و مدارک پیوست (${faNumber(atts.length)} عدد):</strong>
           <div id="dg-photos-box" class="wiz-att-grid">
-            ${atts.length ? '<div class="small muted inline-busy"><img src="./assets/emperor-logo-192.webp" alt="" class="app-busy-logo" width="32" height="32"/> در حال بارگذاری تصاویر...</div>' : '<div class="small muted">تصویری پیوست نشده است.</div>'}
+            ${atts.length ? `<div class="small muted inline-busy">${renderVideoLoaderHtml({ size: 'sm', inline: true, label: 'در حال بارگذاری تصاویر...' })}</div>` : '<div class="small muted">تصویری پیوست نشده است.</div>'}
           </div>
         </div>
 
