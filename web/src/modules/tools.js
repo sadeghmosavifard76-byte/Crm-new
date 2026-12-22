@@ -132,6 +132,7 @@ const PERM_SECTIONS = Object.freeze([
       { key: 'o.print', label: 'چاپ و فایل PDF سفارش‌ها', level: 2 },
       { key: 'o.sms', label: 'ارسال پیامک و پیام‌رسان', level: 2 },
       { key: 'orders.message', label: 'ارسال پیام به مشتری', level: 2 },
+      { key: 'orders.view_all', label: 'دیدن سفارش‌های همهٔ فروشنده‌ها (وگرنه فقط سفارش‌های خودش)', level: 2 },
       { key: 'orders.create', label: 'ثبت سفارش جدید', level: 3 },
       { key: 'orders.edit', label: 'ویرایش اطلاعات سفارش', level: 3 },
       { key: 'o.import', label: 'ورود سفارش از فایل اکسل', level: 3 },
@@ -519,7 +520,7 @@ export const PERM_GRID_TILES = Object.freeze([
     fineGroupId: 'orders',
     viewKeys: Object.freeze(['orders.view', 'o.filter', 'o.payf', 'o.urgent', 'o.unship', 'o.export', 'o.copy', 'o.print', 'o.sms', 'orders.message']),
     editKeys: Object.freeze(['orders.create', 'orders.edit', 'o.import', 'o.manual', 'o.edit', 'o.flag', 'o.note', 'o.pay', 'o.img', 'o.lists', 'o.review', 'o.importdel', 'o.listdel']),
-    extraKeys: Object.freeze([]),
+    extraKeys: Object.freeze(['orders.view_all']),
     desc: Object.freeze({
       none: 'سفارش‌ها را نمی‌بیند',
       view: 'سفارش‌ها را می‌بیند، قیمت خرید را نه',
