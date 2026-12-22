@@ -631,3 +631,55 @@ test('مرحله ۱۰: برابری حساب 201 با جمع بدهی تأمین
   assert.ok(parcelsSrc.includes('id="pe-rev-btn"'));
   assert.ok(parcelsSrc.includes('requireReason: true'));
 });
+
+test('R3 Step B: صورت‌حساب و آمار تأمین‌کننده (buildSupplierStatementData) بارکدها و مبلغ پست را شامل می‌شود', () => {
+  const repo = createFreshRepo();
+  repo.upsertSupplierPostagePayable({
+    parcelId: 'p_stat_1',
+    barcode: BC1,
+    supplierId: 'sup_1',
+    amount: 72000,
+    date: '1405/04/05',
+    postagePaidBySupplier: false,
+    orderId: 'ord_stat_1',
+  });
+  repo.upsertSupplierPostagePayable({
+    parcelId: 'p_stat_2',
+    barcode: BC2,
+    supplierId: 'sup_1',
+    amount: 58000,
+    date: '1405/04/06',
+    postagePaidBySupplier: false,
+  });
+  const orders = [
+    {
+      id: 'ord_stat_1',
+      code: '1050',
+      date: '1405/04/05',
+      amount: 1200000,
+      buy: 600000,
+      status: 'shipped',
+      barcode: BC1,
+      supplierId: 'sup_1',
+      supplier: 'همراه چرم',
+    },
+  ];
+  const ledgers = computeSupplierLedgersV6(orders, repo.getData());
+  const sup1 = ledgers.find((s) => s.id === 'sup_1');
+  assert.ok(sup1, 'sup_1 ledger must exist');
+  const stmt = buildSupplierStatementData(sup1, repo.getData());
+  assert.equal(stmt.postageParcelsCount, 2);
+  assert.equal(stmt.totalPostagePayable, 130000);
+  assert.ok(stmt.postageEntries.some((e) => e.barcode === BC1 && e.amount === 72000));
+  assert.ok(stmt.postageEntries.some((e) => e.barcode === BC2 && e.amount === 58000));
+});
+
+test('R2 Step B: راهنمای ساده فارسی تفاوت priv.view و orders.contact و قفل سخت بسته‌بند در تنظیمات نقش‌ها نمایش داده می‌شود', async () => {
+  const fs = await import('node:fs');
+  const toolsSrc = fs.readFileSync('web/src/modules/tools.js', 'utf8');
+  assert.match(toolsSrc, /priv\.view/);
+  assert.match(toolsSrc, /orders\.contact/);
+  assert.match(toolsSrc, /قفل سخت/);
+  assert.match(toolsSrc, /بسته‌بند/);
+});
+

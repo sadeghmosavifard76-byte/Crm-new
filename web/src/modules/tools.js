@@ -1201,7 +1201,7 @@ export function buildMemberEditorHtml({
                   <div class="perm-priv-card ${draftPriv ? 'is-on' : ''}">
                     <div class="perm-priv-copy">
                       <strong>🔓 اجازهٔ دیدن بخش‌های خصوصی</strong>
-                      <p>روشن = مشتریان، تماس‌ها و حسابداری باز می‌شود. این گزینه شماره/آدرس را پنهان نمی‌کند.</p>
+                      <p>روشن = مشتریان، تماس‌ها و حسابداری باز می‌شود (<code>priv.view</code>). نمایش شماره/آدرس مشتری در سفارش‌ها با مجوز جداگانهٔ تماس (<code>orders.contact</code>) کنترل می‌شود و این گزینه آن را باز نمی‌کند. برای نقش «بسته‌بند»، سرور به‌صورت قفل سخت هر دو مجوز را همیشه نادیده می‌گیرد.</p>
                     </div>
                     <button
                       type="button"
