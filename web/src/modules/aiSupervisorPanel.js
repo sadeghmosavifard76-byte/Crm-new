@@ -658,15 +658,15 @@ export async function mountAiSupervisorSection({ container, ctx, onBadgeUpdate }
         <label class="aisup-check"><input type="checkbox" id="aisup-s-llm" ${settings.llmEnabled ? 'checked' : ''} /><span>تحلیل هوش مصنوعی</span></label>
         <p class="small muted">خاموش = هیچ داده‌ای به هوش مصنوعی بیرونی نمی‌رود</p>
         <div class="aisup-grid-2">
-          <div class="field"><label for="aisup-s-hour">ساعت گزارش روزانه</label><input class="input" type="number" min="0" max="23" id="aisup-s-hour" value="${esc(settings.dailyHour)}" /></div>
-          <div class="field"><label for="aisup-s-min">فاصله بررسی سریع (دقیقه)</label><input class="input" type="number" min="15" max="1440" id="aisup-s-min" value="${esc(settings.quickEveryMin)}" /></div>
+          <div class="field"><label for="aisup-s-hour">ساعت گزارش روزانه</label><input class="input" type="text" inputmode="numeric" data-numeric="int" data-min="0" data-max="23" id="aisup-s-hour" value="${esc(settings.dailyHour)}" /></div>
+          <div class="field"><label for="aisup-s-min">فاصله بررسی سریع (دقیقه)</label><input class="input" type="text" inputmode="numeric" data-numeric="int" data-min="15" data-max="1440" id="aisup-s-min" value="${esc(settings.quickEveryMin)}" /></div>
           <div class="field"><label for="aisup-s-sev">حداقل شدت اعلان</label><select class="select" id="aisup-s-sev">${Object.entries(SEV_META).map(([k, v]) => `<option value="${esc(k)}" ${settings.notifyMinSeverity === k ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select></div>
         </div>
         <div class="aisup-grid-2">
           ${Object.entries(THRESHOLD_LABELS)
             .map(
               ([k, lbl]) =>
-                `<div class="field"><label for="aisup-th-${esc(k)}">${esc(lbl)}</label><input class="input" type="number" id="aisup-th-${esc(k)}" value="${esc(settings.thresholds[k])}" /></div>`
+                `<div class="field"><label for="aisup-th-${esc(k)}">${esc(lbl)}</label><input class="input" type="text" inputmode="numeric" data-numeric="int" id="aisup-th-${esc(k)}" value="${esc(settings.thresholds[k])}" /></div>`
             )
             .join('')}
         </div>

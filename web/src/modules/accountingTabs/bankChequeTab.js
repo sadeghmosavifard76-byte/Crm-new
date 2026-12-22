@@ -661,7 +661,7 @@ export function renderBankChequeTab(container, shared) {
             </div>
             <div class="field">
               <label for="na-sort">ترتیب نمایش</label>
-              <input class="input ltr" id="na-sort" type="number" value="${existingAcc?.sortOrder ?? ((accData.accounts?.length || 0) + 1) * 10}" />
+              <input class="input ltr" id="na-sort" type="text" inputmode="numeric" data-numeric="int" value="${existingAcc?.sortOrder ?? ((accData.accounts?.length || 0) + 1) * 10}" />
             </div>
           </div>
           <div class="field">

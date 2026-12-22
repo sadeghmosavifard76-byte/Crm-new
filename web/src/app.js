@@ -703,7 +703,10 @@ function renderCurrentView() {
   const root = document.getElementById('view-root');
   if (!root) return;
   if (!root.__jpObs && typeof MutationObserver !== 'undefined') {
-    const syncJp = () => root.querySelector?.('input[data-jalali-date]:not([data-jalali-enhanced="1"])') && import('./ui/jalaliPicker.js').then((m) => m.enhanceJalaliDateInputs(root)).catch(() => {});
+    const syncJp = () => {
+      if (root.querySelector?.('input[data-jalali-date]:not([data-jalali-enhanced="1"])')) import('./ui/jalaliPicker.js').then((m) => m.enhanceJalaliDateInputs(root)).catch(() => {});
+      if (root.querySelector?.('input[data-numeric]:not([data-num-enhanced="1"]),input[data-toman-input]:not([data-num-enhanced="1"]),input[type="tel"]:not([data-num-enhanced="1"]),input[data-digits-only]:not([data-num-enhanced="1"])')) import('./ui/numericInput.js').then((m) => m.enhanceNumericInputs(root)).catch(() => {});
+    };
     (root.__jpObs = new MutationObserver(syncJp)).observe(root, { childList: true, subtree: true });
     syncJp();
   }

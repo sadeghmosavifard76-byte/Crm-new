@@ -14,6 +14,7 @@ import { esc, cleanText, safeImageDataUrl, hasPermission } from '../core/securit
 import { faNumber, faOrderCode, toJalaliISO, normalizePersian } from '../core/jalali.js';
 import { accRepo, Money, SupplierDelivery, SupplierDispatch, SUPPLIER_CHARGE_REASON_LABELS } from '../core/accountingEngine.js';
 import { downloadBlob } from '../services/importExport.js';
+import { parseNumericInput } from '../ui/numericInput.js';
 import { saveReceiptPhoto, getReceiptPhoto } from '../services/photoStore.js';
 import { openCameraScannerModal } from '../services/cameraScanner.js';
 import { generatePersianPdfBytes } from '../services/pdfExportService.js';
@@ -211,7 +212,7 @@ export function openSupplierDeliveryWizardModal({
                               </span>
                             </label>
                             <div class="wiz-qty-wrap">
-                              <input type="number" class="input ltr sdw-line-qty" data-line-id="${esc(ln.lineId)}" min="1" max="${ln.pendingQty}" value="${val}" ${checked ? '' : 'disabled'} aria-label="تعداد تحویلی" />
+                              <input type="text" inputmode="numeric" data-numeric="int" class="input ltr sdw-line-qty" data-line-id="${esc(ln.lineId)}" data-min="1" data-max="${ln.pendingQty}" value="${val}" ${checked ? '' : 'disabled'} aria-label="تعداد تحویلی" />
                               ${canSeePrices ? `<span class="small muted toman-amt">${esc(fmtToman(ln.unitBuyPrice, masked))}</span>` : ''}
                             </div>
                           </div>`;
@@ -519,7 +520,7 @@ export function openSupplierDeliveryWizardModal({
             const max = Math.max(1, Number(chk.dataset.max) || 1);
             if (chk.checked) {
               const qInp = root.querySelector(`.sdw-line-qty[data-line-id="${lid}"]`);
-              const qVal = Math.max(1, Math.min(max, Math.trunc(Number(qInp?.value) || max)));
+              const qVal = Math.max(1, Math.min(max, Math.trunc(parseNumericInput(qInp?.value, { fallback: max, allowDecimal: false }))));
               wizard.selectedLines.set(lid, qVal);
               if (qInp) qInp.disabled = false;
             } else {
@@ -533,8 +534,8 @@ export function openSupplierDeliveryWizardModal({
         root.querySelectorAll('.sdw-line-qty').forEach((inp) => {
           inp.addEventListener('input', () => {
             const lid = inp.dataset.lineId;
-            const max = Math.max(1, Number(inp.max) || 1);
-            const val = Math.max(1, Math.min(max, Math.trunc(Number(inp.value) || 1)));
+            const max = Math.max(1, Number(inp.dataset?.max || inp.max) || 1);
+            const val = Math.max(1, Math.min(max, Math.trunc(parseNumericInput(inp.value, { fallback: 1, allowDecimal: false }))));
             if (wizard.selectedLines.has(lid)) {
               wizard.selectedLines.set(lid, val);
             }

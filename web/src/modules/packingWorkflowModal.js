@@ -571,7 +571,7 @@ export async function openWorkflowSlaSettingsModal(ctx, { onSaved } = {}) {
           ${Object.entries(SLA_LABELS).map(([k, lbl]) => `
             <div class="field">
               <label for="wf-sla-${esc(k)}">${esc(lbl)}</label>
-              <input class="input ltr" type="number" min="1" max="720" id="wf-sla-${esc(k)}" value="${esc(sla[k] ?? DEFAULT_SLA_CONFIG[k])}" required />
+              <input class="input ltr" type="text" inputmode="numeric" data-numeric="int" data-min="1" data-max="720" id="wf-sla-${esc(k)}" value="${esc(sla[k] ?? DEFAULT_SLA_CONFIG[k])}" required />
             </div>
           `).join('')}
         </div>

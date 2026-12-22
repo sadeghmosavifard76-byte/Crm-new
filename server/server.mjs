@@ -3596,11 +3596,17 @@ async function handleApi(req, res, pathname) {
       res.setHeader('Retry-After', String(Math.ceil(LINK_RATE_WINDOW_MS / 1000)));
       return sendJson(req, res, 429, { error: 'تعداد درخواست‌های ثبت سفارش بیش از حد مجاز است. کمی بعد تلاش کنید.' });
     }
+    const toLatin = (v) => String(v ?? '').replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0)).replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660));
+    const parseSrvAmt = (v) => {
+      const c = toLatin(v).replace(/\u066B/g, '.').replace(/\u2212/g, '-').replace(/[\u066C\u060C,\s]+/g, '');
+      const n = Number(c);
+      return c && Number.isFinite(n) ? n : 0;
+    };
     const body = await readJsonBody(req, MAX_LINK_BODY_BYTES);
     const name = cleanStr(body.name, 80);
-    const phone = cleanStr(body.phone, 24);
+    const phone = cleanStr(toLatin(body.phone), 24);
     const product = cleanStr(body.product, 160);
-    const amount = Number(body.amount) || 0;
+    const amount = parseSrvAmt(body.amount);
 
     if (!name || !phone || !product) {
       return sendJson(req, res, 400, { error: 'نام، شماره تماس و محصول الزامی است.' });
@@ -4729,7 +4735,8 @@ async function handleApi(req, res, pathname) {
       return sendJson(req, res, 403, { error: 'این واگذاری منقضی یا لغو شده یا مجوز ثبت این عملیات برای شما فعال نیست.' });
     }
 
-    const amountVal = Math.max(0, Math.round(Number(body.amount || 0)));
+    const rawAmtSrv = String(body.amount ?? '').replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0)).replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660)).replace(/\u066B/g, '.').replace(/[\u066C\u060C,\s]+/g, '');
+    const amountVal = Math.max(0, Math.round(Number(rawAmtSrv) || 0));
     const noteVal = String(body.note || '').trim().slice(0, 300);
     const receiptTextVal = String(body.receiptText || '').trim().slice(0, 400);
     const receiptImageIdVal = String(body.receiptImageId || '').trim().slice(0, 120);

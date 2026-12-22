@@ -10,6 +10,7 @@ import { faNumber, faOrderCode, toJalaliISO, toFaDigits } from '../core/jalali.j
 import { downloadBlob } from '../services/importExport.js';
 import { openDialog, showToast, showBusy, hideBusy } from '../ui/feedback.js';
 import { renderVideoLoaderHtml } from '../ui/loader.js';
+import { parseNumericInput } from '../ui/numericInput.js';
 import {
   getSavedViewMode,
   renderViewToggleHtml,
@@ -449,7 +450,7 @@ export function openOrderFinancialModal(ctx, orderId, onSaved = null) {
           catalogCtx.itemName = info.item?.name || '';
           catalogCtx.warning = info.warning || '';
           const shouldPrefill = (rawExistingBuy === '' || Number(rawExistingBuy) <= 0) && !fin.isGiftZero;
-          if (info.found && shouldPrefill && buyInp && (!buyInp.value || Number(buyInp.value) <= 0)) {
+          if (info.found && shouldPrefill && buyInp && (!buyInp.value || parseNumericInput(buyInp.value, { fallback: 0 }) <= 0)) {
             buyInp.value = String(info.cost);
             catalogCtx.autoFilled = true;
           }

@@ -2226,7 +2226,7 @@ export async function renderToolsView(root, ctx) {
             </div>
             <div class="field">
               <label for="lapsed-days-in">فاصله روز «خریدار قدیمی»</label>
-              <input type="number" class="input ltr" id="lapsed-days-in" min="7" max="730" value="${esc(state.settings.lapsedBuyerDays || 60)}" />
+              <input type="text" inputmode="numeric" data-numeric="int" class="input ltr" id="lapsed-days-in" data-min="7" data-max="730" value="${esc(state.settings.lapsedBuyerDays || 60)}" />
             </div>
           </div>
           <div class="tool-btn-grid-2">

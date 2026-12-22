@@ -8,6 +8,7 @@
  */
 
 import { esc, cleanText, uid, safeUrl, hasPermission, sessionStore } from '../core/security.js';
+import { parseNumericInput } from '../ui/numericInput.js';
 import {
   faNumber,
   formatCodeFa,
@@ -969,7 +970,7 @@ export function openCallFormModal(ctx, preset = {}) {
               </div>
               <div class="field">
                 <label for="cf2-dur">مدت مکالمه (ثانیه)</label>
-                <input class="input ltr" id="cf2-dur" type="number" min="0" value="${esc(String(initDur))}" />
+                <input class="input ltr" id="cf2-dur" type="text" inputmode="numeric" data-numeric="int" data-min="0" value="${esc(String(initDur))}" />
               </div>
               <div class="field">
                 <label for="cf2-topic">موضوع تماس</label>
@@ -1163,7 +1164,7 @@ export function openCallFormModal(ctx, preset = {}) {
         const customerName = cleanText(nameEl.value, 80) || 'مخاطب جدید';
         const topic = topicSel.value;
         const result = resSel.value;
-        const remDays = Number(remSel.value) || 0;
+        const remDays = parseNumericInput(remSel.value, { fallback: 0, allowDecimal: false });
         const qsProd = cleanText(body.querySelector('#cf2-qs-prod')?.value, 100);
         const qsAmtRaw = cleanText(body.querySelector('#cf2-qs-amt')?.value, 30).replace(/[^\d۰-۹٠-٩]/g, '');
         const rawSummary = cleanText(body.querySelector('#cf2-sum').value, 500);

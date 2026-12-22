@@ -6,6 +6,7 @@ import { esc, cleanText, hasPermission } from '../core/security.js';
 import { faNumber, toFaDigits, toJalaliISO } from '../core/jalali.js';
 import { accRepo, Money } from '../core/accountingEngine.js';
 import { openDialog, showToast } from '../ui/feedback.js';
+import { parseNumericInput } from '../ui/numericInput.js';
 import { fmtShortMoney, normalizeJalaliDate } from './productsEngine.js';
 import {
   loadCatalog,
@@ -253,7 +254,7 @@ export function openBulkPriceUpdateModal(ctx, { onSaved = null } = {}) {
       const readOpts = () => {
         const parsedRaw = modeEl.value === 'fixed'
           ? Money.parseToman(valEl.value, { allowNegative: true })
-          : { ok: true, value: Number(String(valEl.value || '').replace(/[^\d.-]/g, '')) };
+          : { ok: true, value: parseNumericInput(valEl.value, { fallback: NaN }) };
         const productIds = [...body.querySelectorAll('.bk-prod-cb:checked')].map((cb) => cb.value);
         return {
           scope: scopeEl.value,

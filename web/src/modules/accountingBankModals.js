@@ -12,6 +12,7 @@ import { esc, hasPermission } from '../core/security.js';
 import { renderVideoLoaderHtml } from '../ui/loader.js';
 import { faNumber, faOrderCode, toJalaliISO } from '../core/jalali.js';
 import { openDialog, showToast, showBusy, hideBusy } from '../ui/feedback.js';
+import { parseNumericInput } from '../ui/numericInput.js';
 import {
   Money,
   Reports,
@@ -884,7 +885,7 @@ export function openQuickSupplierDeliveryModal({
           const ln = pending[idx];
           if (!ln) return;
           const qtyInput = body.querySelector(`.sdq-line-qty[data-idx="${idx}"]`);
-          const qty = Math.max(1, Math.min(ln.pendingQty, Math.trunc(Number(qtyInput?.value) || ln.pendingQty)));
+          const qty = Math.max(1, Math.min(ln.pendingQty, Math.trunc(parseNumericInput(qtyInput?.value, { fallback: ln.pendingQty, allowDecimal: false }))));
           picked.push({
             orderId: ln.orderId,
             lineId: ln.lineId,
@@ -930,7 +931,7 @@ export function openQuickSupplierDeliveryModal({
                 <input type="checkbox" class="sdq-line-chk" data-idx="${idx}" checked />
                 <span>#${faOrderCode(ln.code, ln.orderId)} · ${esc(ln.product)} <span class="small muted">(منتظر: ${faNumber(ln.pendingQty)} از ${faNumber(ln.orderedQty)})</span></span>
               </label>
-              <input type="number" class="input ltr sdq-line-qty" data-idx="${idx}" min="1" max="${ln.pendingQty}" value="${ln.pendingQty}" aria-label="تعداد تحویلی" />
+              <input type="text" inputmode="numeric" data-numeric="int" class="input ltr sdq-line-qty" data-idx="${idx}" data-min="1" data-max="${ln.pendingQty}" value="${ln.pendingQty}" aria-label="تعداد تحویلی" />
               ${canSeePrices ? `<span class="small toman-amt">${esc(fmtToman(ln.unitBuyPrice, masked))}</span>` : ''}
             </div>`
           )
