@@ -1322,7 +1322,7 @@ export function openOrderFormModal(ctx, editId = null, { linkOrder = null, prefi
     sups: [state.lists.suppliers[0] || ''],
     rt: '',
     notes: linkOrder ? 'ثبت‌شده از سفارش لینکی' : '',
-    accounting: { buyCost: 0, shipCost: 85000, packCost: 45000, otherCost: 0 },
+    accounting: { buyCost: '', shipCost: 85000, packCost: 45000, otherCost: 0 },
   };
 
   const nextOrderPreview = existing ? existing.oc || existing.code : ctx.store.peekNextOrderCode();
@@ -1470,7 +1470,7 @@ export function openOrderFormModal(ctx, editId = null, { linkOrder = null, prefi
           </div>
           <div class="field">
             <label for="of-buycost">قیمت خرید کالا (حسابداری · تومان)</label>
-            <input class="input ltr" id="of-buycost" data-toman-input inputmode="numeric" value="${esc(accFin?.buy ?? o.accounting?.buyCost ?? '')}" />
+            <input class="input ltr" id="of-buycost" data-toman-input inputmode="numeric" value="${esc(accFin?.buy ?? o.accounting?.buyCost ?? '')}" placeholder="خالی در صورت نبود سابقه" />
             <div class="small muted of-price-hint" id="of-buycost-hint" hidden></div>
           </div>
           <div class="field">
@@ -1614,6 +1614,7 @@ export function openOrderFormModal(ctx, editId = null, { linkOrder = null, prefi
             if (Number.isInteger(i) && i >= 0 && i < selectedSuppliers.length) {
               selectedSuppliers.splice(i, 1);
               renderSupplierChips();
+              applyDefaultPrices();
             }
           });
         });
@@ -1644,6 +1645,7 @@ export function openOrderFormModal(ctx, editId = null, { linkOrder = null, prefi
           }, `افزودن تأمین‌کننده جدید: ${nm}`);
         }
         renderSupplierChips();
+        applyDefaultPrices();
         showToast(`تأمین‌کننده «${nm}» اضافه شد.`, 'ok', 1800);
       };
 
@@ -1673,6 +1675,7 @@ export function openOrderFormModal(ctx, editId = null, { linkOrder = null, prefi
         if (!selectedSuppliers.some((x) => normalizeProdSearchKey(x) === normalizeProdSearchKey(val))) {
           selectedSuppliers.push(val);
           renderSupplierChips();
+          applyDefaultPrices();
         }
       });
 

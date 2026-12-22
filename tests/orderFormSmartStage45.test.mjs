@@ -71,4 +71,6 @@ test('Stage 4 & 5: manual order form markup includes searchable product picker, 
   assert.match(src, /<select[^>]*id="of-size"/);
   assert.match(src, /id="of-amount-hint"/);
   assert.match(src, /id="of-buycost-hint"/);
+  assert.match(src, /const o = existing \|\| \{[\s\S]*?accounting:\s*\{\s*buyCost:\s*'',/);
+  assert.match(src, /id="of-buycost"[\s\S]*?placeholder="خالی در صورت نبود سابقه"/);
 });
