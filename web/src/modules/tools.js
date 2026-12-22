@@ -1901,6 +1901,8 @@ export async function renderToolsView(root, ctx) {
   const state = ctx.store.getState();
   const role = ctx.store.getRoleState();
   const isAuthed = sessionStore.isAuthenticated();
+  const sessUser = isAuthed ? sessionStore.getUser() : null;
+  const isOwnerOnline = Boolean(state.settings?.backendMode === 'rest' && isAuthed && sessUser?.role === 'admin' && !sessUser?.sid);
   const isAdmin = role?.role === 'admin' || Boolean(role?.isAdmin) || can(role, 'admin.roles');
   if (role && !isAdmin) {
     const savedTheme = readSavedThemePrefs();
@@ -2055,6 +2057,23 @@ export async function renderToolsView(root, ctx) {
                 </table>
               </div>
               <div id="tools-server-audit-slot"></div>
+            </div>
+          </details>` : ''}
+
+          ${showGrp('admin') && isOwnerOnline ? `<details class="tool-acc" data-tool-card="ai-supervisor" ${isOpen('ai-supervisor') ? 'open' : ''}>
+            <summary class="tool-acc-head">
+              <span class="tool-acc-title">
+                <span class="tool-acc-icon" aria-hidden="true">🛡️</span>
+                <span>ناظر هوشمند</span>
+                <span class="badge-dot" id="ai-sup-entry-badge" hidden>0</span>
+              </span>
+              <span class="tool-acc-end">
+                <span class="tool-status">فقط مالک</span>
+                <span class="tool-acc-chev" aria-hidden="true">▾</span>
+              </span>
+            </summary>
+            <div class="tool-acc-body">
+              <div id="tools-ai-supervisor-slot"></div>
             </div>
           </details>` : ''}
 
@@ -2507,6 +2526,21 @@ export async function renderToolsView(root, ctx) {
         if (srvAuditSlot && isAuthed) m.mountServerAuditSection({ container: srvAuditSlot, ctx });
       })
       .catch(() => {});
+  }
+
+  const aiSupDet = root.querySelector('details[data-tool-card="ai-supervisor"]');
+  const aiSupSlot = root.querySelector('#tools-ai-supervisor-slot');
+  if (aiSupDet && aiSupSlot && isOwnerOnline) {
+    let aiSupMounted = false;
+    const mountAiSup = () => {
+      if (aiSupMounted) return;
+      aiSupMounted = true;
+      import('./aiSupervisorPanel.js')
+        .then((m) => m.mountAiSupervisorSection({ container: aiSupSlot, ctx }))
+        .catch(() => { aiSupMounted = false; });
+    };
+    if (aiSupDet.open) mountAiSup();
+    aiSupDet.addEventListener('toggle', () => { if (aiSupDet.open) mountAiSup(); });
   }
 
   // هشدارها و دکمه سریع
