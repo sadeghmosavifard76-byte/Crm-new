@@ -149,27 +149,16 @@ async function ensureRepoSubscriptions(repoKeys = []) {
 }
 
 function runLazyAction(loader, fn, label = 'در حال بارگذاری...') {
-  let shown = false;
-  const timer = setTimeout(() => {
-    shown = true;
-    showBusy(label);
-  }, 110);
+  showBusy(label);
   return Promise.resolve()
     .then(loader)
     .then((mod) => {
-      clearTimeout(timer);
-      if (shown) {
-        hideBusy();
-        shown = false;
-      }
+      hideBusy();
       return fn(mod);
     })
     .catch((err) => {
+      hideBusy();
       showToast(`خطا در بارگذاری ماژول: ${err?.message || 'اتصال را بررسی کنید'}`, 'bad');
-    })
-    .finally(() => {
-      clearTimeout(timer);
-      if (shown) hideBusy();
     });
 }
 
@@ -713,6 +702,11 @@ function renderCurrentView() {
   updateHeaderAndBadges();
   const root = document.getElementById('view-root');
   if (!root) return;
+  if (!root.__jpObs && typeof MutationObserver !== 'undefined') {
+    const syncJp = () => root.querySelector?.('input[data-jalali-date]:not([data-jalali-enhanced="1"])') && import('./ui/jalaliPicker.js').then((m) => m.enhanceJalaliDateInputs(root)).catch(() => {});
+    (root.__jpObs = new MutationObserver(syncJp)).observe(root, { childList: true, subtree: true });
+    syncJp();
+  }
   const routeKey = currentRoute;
   const def = ROUTES[routeKey] || ROUTES.today;
   const cacheKey = `mod:${routeKey}`;

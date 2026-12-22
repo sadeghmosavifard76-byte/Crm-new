@@ -545,14 +545,14 @@ export function renderOrdersView(root, ctx) {
               <div class="field">
                 <label for="f-from">از تاریخ</label>
                 <div class="ord-date-input-wrap">
-                  <input class="input ltr" id="f-from" placeholder="1405/01/01" value="${esc(filters.dateFrom)}" />
+                  <input class="input ltr" id="f-from" placeholder="1405/01/01" value="${esc(filters.dateFrom)}" / data-jalali-date>
                   <button type="button" class="btn btn-xs" data-jalali-trigger="f-from" aria-label="انتخاب تاریخ شروع">📅</button>
                 </div>
               </div>
               <div class="field">
                 <label for="f-to">تا تاریخ</label>
                 <div class="ord-date-input-wrap">
-                  <input class="input ltr" id="f-to" placeholder="1405/12/29" value="${esc(filters.dateTo)}" />
+                  <input class="input ltr" id="f-to" placeholder="1405/12/29" value="${esc(filters.dateTo)}" / data-jalali-date>
                   <button type="button" class="btn btn-xs" data-jalali-trigger="f-to" aria-label="انتخاب تاریخ پایان">📅</button>
                 </div>
               </div>

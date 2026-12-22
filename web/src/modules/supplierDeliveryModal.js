@@ -231,7 +231,7 @@ export function openSupplierDeliveryWizardModal({
               <div class="form-grid-2">
                 <div class="field">
                   <label for="sdw-date">تاریخ تحویل (شمسی) *</label>
-                  <input class="input ltr" id="sdw-date" value="${esc(wizard.deliveredAt)}" required />
+                  <input class="input ltr" id="sdw-date" value="${esc(wizard.deliveredAt)}" required / data-jalali-date>
                 </div>
                 <div class="field">
                   <label for="sdw-mode">روش تحویل</label>

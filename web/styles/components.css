@@ -4392,6 +4392,7 @@ button.kpi-card:hover {
   font-size: 0.94rem;
   font-weight: 800;
   color: var(--ink);
+  min-width: min(100%, 84px);
   word-break: normal;
   overflow-wrap: break-word;
   line-height: 1.4;
@@ -14911,4 +14912,39 @@ tr.is-next-turn-row td {
   .emp-vloader-media {
     animation: none;
   }
+}
+
+/* Automatic Jalali date input wrapper (R4) */
+.jalali-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+}
+.jalali-input-wrap > input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.jalali-auto-btn {
+  flex: 0 0 auto;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0 8px;
+  line-height: 1;
+}
+.picker-dialog {
+  max-width: min(360px, calc(100vw - 16px));
+  z-index: 1200;
+}
+.cal-month-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 10px 0;
+}
+.cal-month-btn {
+  min-height: 40px;
+  padding: 6px 4px;
+  font-size: 0.85rem;
 }

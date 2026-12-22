@@ -512,7 +512,7 @@ function openParcelEditModal(ctx, parcelId, onDone) {
           </div>
           <div class="field">
             <label for="pe-date">تاریخ ارسال (شمسی)</label>
-            <input class="input ltr" id="pe-date" value="${esc(parcel.date || toJalaliISO())}" required />
+            <input class="input ltr" id="pe-date" value="${esc(parcel.date || toJalaliISO())}" required / data-jalali-date>
           </div>
           <div class="field">
             <label for="pe-sup">تأمین‌کننده مرسوله</label>

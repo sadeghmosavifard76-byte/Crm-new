@@ -135,7 +135,7 @@ export function openManualCashTxnModal({
           </div>
           <div class="field">
             <label for="mct-date">تاریخ (شمسی) *</label>
-            <input class="input ltr" id="mct-date" value="${esc(toJalaliISO())}" required />
+            <input class="input ltr" id="mct-date" value="${esc(toJalaliISO())}" required / data-jalali-date>
           </div>
           <div class="field">
             <label for="mct-note">بابت / شرح تراکنش</label>
@@ -319,7 +319,7 @@ export function openSupplierSettlementModal({
           </div>
           <div class="field">
             <label for="sv6-date">تاریخ پرداخت (شمسی) *</label>
-            <input class="input ltr" id="sv6-date" value="${esc(toJalaliISO())}" required />
+            <input class="input ltr" id="sv6-date" value="${esc(toJalaliISO())}" required / data-jalali-date>
           </div>
           <div class="field">
             <label for="sv6-method">روش پرداخت</label>
@@ -652,7 +652,7 @@ export function openSupplierReceiveMoneyModal({
           </div>
           <div class="field">
             <label for="srf-date">تاریخ دریافت (شمسی) *</label>
-            <input class="input ltr" id="srf-date" value="${esc(toJalaliISO())}" required />
+            <input class="input ltr" id="srf-date" value="${esc(toJalaliISO())}" required / data-jalali-date>
           </div>
           <div class="field">
             <label for="srf-method">روش دریافت</label>
@@ -798,7 +798,7 @@ export function openQuickSupplierDeliveryModal({
           </div>
           <div class="field">
             <label for="sdq-date">تاریخ تحویل (شمسی) *</label>
-            <input class="input ltr" id="sdq-date" value="${esc(toJalaliISO())}" required />
+            <input class="input ltr" id="sdq-date" value="${esc(toJalaliISO())}" required / data-jalali-date>
           </div>
           <div class="field">
             <label for="sdq-mode">روش تحویل</label>
@@ -1121,7 +1121,7 @@ export function openSupplierChargeModal({
           </div>
           <div class="field">
             <label for="sch-date">تاریخ (شمسی) *</label>
-            <input class="input ltr" id="sch-date" value="${esc(initDate)}" required />
+            <input class="input ltr" id="sch-date" value="${esc(initDate)}" required / data-jalali-date>
           </div>
         </div>
 

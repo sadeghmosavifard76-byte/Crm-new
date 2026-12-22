@@ -208,7 +208,7 @@ export async function openOrderWorkflowModal(ctx, orderId, { onUpdated } = {}) {
               </div>
               <div class="field">
                 <label for="wf-wh-followup">تاریخ پیگیری (اختیاری - شمسی)</label>
-                <input class="input ltr" id="wf-wh-followup" placeholder="مثلاً 1405/10/15" />
+                <input class="input ltr" id="wf-wh-followup" placeholder="مثلاً 1405/10/15" / data-jalali-date>
               </div>
             </div>
             <div class="field">

@@ -43,7 +43,7 @@ function openStaffModal(payrollState, existing, actor, onDone) {
       <label class="field"><span>روش پرداخت</span>
         <select id="pr-method">${PAYROLL_PAY_METHODS.map((m) => `<option value="${esc(m.key)}" ${s.payMethod === m.key ? 'selected' : ''}>${esc(m.label)}</option>`).join('')}</select>
       </label>
-      <label class="field"><span>تاریخ شروع همکاری</span><input id="pr-start" type="text" placeholder="1405/01/01" value="${esc(s.startDate || toJalaliISO())}" /></label>
+      <label class="field"><span>تاریخ شروع همکاری</span><input id="pr-start" type="text" placeholder="1405/01/01" value="${esc(s.startDate || toJalaliISO())}" / data-jalali-date></label>
       <label class="field"><span>تاریخ پایان (اختیاری)</span><input id="pr-end" type="text" placeholder="YYYY/MM/DD" value="${esc(s.endDate || '')}" /></label>
       <label class="field"><span>روز پرداخت ماهانه (۳۱ = آخر ماه)</span><input id="pr-payday" type="number" min="1" max="31" value="${esc(s.payday ?? 31)}" /></label>
       <label class="field"><span>انتقال در جمعه/تعطیل</span>
@@ -112,7 +112,7 @@ function openSalaryRevisionModal(payrollState, staff, actor, onDone) {
     bodyHtml: `
       <p class="small muted">تغییر حقوق فقط با تاریخ اعمال جدید ثبت می‌شود و سوابق قبلی هرگز پاک نمی‌شوند.</p>
       <div class="form-grid">
-        <label class="field"><span>از تاریخ (YYYY/MM/DD) *</span><input id="sr-from" type="text" value="${esc(toJalaliISO())}" /></label>
+        <label class="field"><span>از تاریخ (YYYY/MM/DD) *</span><input id="sr-from" type="text" value="${esc(toJalaliISO())}" / data-jalali-date></label>
         <label class="field"><span>حقوق پایه ماهانه (تومان)</span><input id="sr-base" type="number" min="0" value="${esc(cur.baseSalary ?? 0)}" /></label>
         <label class="field"><span>نرخ ساعتی (تومان، برای ساعتی)</span><input id="sr-hour" type="number" min="0" value="${esc(cur.hourlyRate ?? 0)}" /></label>
         <label class="field"><span>حق مسکن (تومان)</span><input id="sr-house" type="number" min="0" value="${esc(cur.housingAllowance ?? payrollState.config?.housingAllowance ?? 0)}" /></label>
@@ -218,7 +218,7 @@ function openPaySlipModal(slip, accData, actor, onDone) {
       <div class="form-grid">
         <label class="field"><span>مبلغ پرداخت (مانده: ${faNumber(remaining)} تومان)</span><input id="pp-amt" type="number" min="1" max="${remaining}" value="${remaining}" /></label>
         <label class="field"><span>حساب پرداخت</span><select id="pp-acc">${accOpts}</select></label>
-        <label class="field"><span>تاریخ پرداخت (YYYY/MM/DD)</span><input id="pp-date" type="text" value="${esc(toJalaliISO())}" /></label>
+        <label class="field"><span>تاریخ پرداخت (YYYY/MM/DD)</span><input id="pp-date" type="text" value="${esc(toJalaliISO())}" / data-jalali-date></label>
         <label class="field"><span>یادداشت</span><input id="pp-note" type="text" value="" /></label>
       </div>
     `,

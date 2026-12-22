@@ -228,7 +228,7 @@ export function openBulkPriceUpdateModal(ctx, { onSaved = null } = {}) {
         </div>
         <div class="field">
           <label for="bk-from">تاریخ شروع اعمال</label>
-          <input class="input ltr" id="bk-from" value="${esc(today)}" placeholder="1405/09/13" />
+          <input class="input ltr" id="bk-from" value="${esc(today)}" placeholder="1405/09/13" / data-jalali-date>
         </div>
         <div id="bk-preview" class="prod-preview-box small muted">برای مشاهده پیش‌نمایش تغییر، تنظیمات را انتخاب کنید.</div>
         <div class="prod-modal-actions">

@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
 import { spawn } from 'node:child_process';
-import { chromium } from 'playwright-core';
+let chromium = null;
+try { ({ chromium } = await import('playwright-core')); } catch { chromium = null; }
 
 const CHROMIUM_CANDIDATES = [
   process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
@@ -60,10 +61,15 @@ test('Stage 3: CSS unifies mobile .topbar and dims/shrinks idle .hc-dial', () =>
 });
 
 const executablePath = findChromiumExecutable();
+const pwSkipReason = !chromium
+  ? 'playwright-core is not installed (run: npm install && npx playwright-core install chromium)'
+  : !executablePath
+    ? 'Chromium binary not found (run: npx playwright-core install chromium)'
+    : false;
 
 test(
   'Stage 3: topbar at 360px with 6 visible buttons keeps "E Panel" uncut with no overlap',
-  { skip: !executablePath ? 'Chromium binary not found' : false, timeout: 90000 },
+  { skip: pwSkipReason, timeout: 90000 },
   async () => {
     const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'emperor-tb360-'));
     const port = await getFreePort();

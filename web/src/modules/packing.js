@@ -139,7 +139,7 @@ function openQuickWarehouseReasonDialog(ctx, order, action, root) {
         </div>
         <div class="field">
           <label for="pk-qw-followup">تاریخ پیگیری (اختیاری - شمسی)</label>
-          <input class="input ltr" id="pk-qw-followup" placeholder="مثلاً 1405/10/15" />
+          <input class="input ltr" id="pk-qw-followup" placeholder="مثلاً 1405/10/15" / data-jalali-date>
         </div>
         <div class="field">
           <label for="pk-qw-photo">عکس محصول (اختیاری)</label>
@@ -482,7 +482,7 @@ export function renderPackingView(root, ctx, { skipMetaFetch = false } = {}) {
 
       <div class="toolbar pk-search-row">
         <input type="search" class="input search-grow" id="pk-search" placeholder="جستجو (محصول، کد سفارش، شهر${isPacker ? '' : '، مشتری'})..." value="${esc(pkQuery)}" />
-        <input type="text" class="input ltr pk-date-filter" id="pk-date-filter" placeholder="تاریخ (مثلاً 1405/09)" value="${esc(pkDateFilter)}" aria-label="فیلتر تاریخ" />
+        <input type="text" class="input ltr pk-date-filter" id="pk-date-filter" placeholder="تاریخ (مثلاً 1405/09)" value="${esc(pkDateFilter)}" aria-label="فیلتر تاریخ" / data-jalali-date="month">
         <div class="chip-bar mob-scroll-chips">
           <button type="button" class="chip ${pkBy === 'date' ? 'active' : ''}" data-pkby="date">📅 تاریخ</button>
           <button type="button" class="chip ${pkBy === 'product' ? 'active' : ''}" data-pkby="product">👞 محصول</button>
