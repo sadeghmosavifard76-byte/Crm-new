@@ -14371,3 +14371,70 @@ tr.is-next-turn-row td {
 .fs-task-card.is-overdue {
   border-inline-start: 4px solid #b91c1c;
 }
+
+/* Smart Packing Workflow (9-stage shared order case) */
+.pk-date-filter {
+  max-width: 150px;
+}
+.wf-head-card {
+  border-inline-start: 4px solid var(--gold, #c9a227);
+}
+.wf-alert-line {
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(185, 28, 28, 0.08);
+  color: var(--ink, #1f1b16);
+  font-size: 0.85rem;
+}
+.wf-takeover-box,
+.wf-takeover-list {
+  border-inline-start: 4px solid #d97706;
+  background: rgba(217, 119, 6, 0.06);
+}
+.wf-proposed-box {
+  border-inline-start: 4px solid #2563eb;
+  background: rgba(37, 99, 235, 0.06);
+}
+.wf-broadcast-panel {
+  border-inline-start: 4px solid #c9a227;
+}
+.wf-bc-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.wf-bc-row {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--bg, #f7f4f0);
+}
+.wf-card-overdue {
+  border-inline-start: 4px solid #b91c1c;
+}
+.wf-att-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.wf-att-thumb {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-items: center;
+}
+.wf-att-thumb img {
+  width: 96px;
+  height: 96px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--line, rgba(0, 0, 0, 0.12));
+  background: var(--bg, #f7f4f0);
+}
+.wf-align-end {
+  display: flex;
+  align-items: flex-end;
+}
+.toolbar.wrap {
+  flex-wrap: wrap;
+}
