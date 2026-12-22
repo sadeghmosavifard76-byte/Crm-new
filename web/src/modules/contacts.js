@@ -19,6 +19,7 @@ import {
   saveTodayReasonSettings,
   resetTodayReasonSettings,
   describeCallOrderSummary,
+  resolveCallTargetInfo,
 } from '../core/crmEngine.js';
 import { getCachedCallAnalyticsBundle } from '../core/crmAnalytics.js';
 import { openDialog, showToast, pushOverlayHistory } from '../ui/feedback.js';
@@ -55,6 +56,7 @@ import {
   renderImportTab,
   bindCrmSubTabEvents,
   openCallFormModal,
+  openQuickCustomerFromTelefonchy,
 } from './crm.js';
 import {
   isPrivateAccessAllowed,
@@ -125,7 +127,16 @@ function renderCallOnlyQueueCardHtml(row, { canCreateCall = true, openDetails = 
   const rawName = String(row.name || '').trim();
   const isUnknown = !rawName || rawName === 'شماره ناشناس' || rawName === 'ناشناس' || rawName === 'مخاطب';
   const name = isUnknown ? 'ناشناس' : rawName;
-  const titleHtml = isUnknown ? `ناشناس · <bdi dir="ltr" class="bidi-phone">${esc(displayPhone)}</bdi>` : esc(name);
+  const isCallCard = Boolean(
+    row.callTarget ||
+    (row.reasonKeys || []).some((k) => k === 'pbx_missed' || k === 'telefonchy_in' || k === 'retry')
+  );
+  const callTarget = isCallCard ? (row.callTarget || resolveCallTargetInfo(row.profile?.pbxCalls?.[0] || row.profile?.calls?.[0] || null)) : null;
+  const titleHtml = isUnknown
+    ? `ناشناس · <bdi dir="ltr" class="bidi-phone">${esc(displayPhone)}</bdi>`
+    : isCallCard
+      ? `${esc(name)} · <bdi dir="ltr" class="bidi-phone">${esc(displayPhone)}</bdi>`
+      : esc(name);
   const nextFlag = Boolean(isNext || turnNumber === 1);
   const toneClass =
     primary?.tone === 'bad'
@@ -145,7 +156,8 @@ function renderCallOnlyQueueCardHtml(row, { canCreateCall = true, openDetails = 
           <strong class="op-card-name">${titleHtml}</strong>
           ${primary ? `<span class="pill pill-${esc(primary.tone)}">${esc(primary.label)}</span>` : ''}
         </div>
-        ${!isUnknown ? `<div class="small muted ltr mono"><bdi dir="ltr" class="bidi-phone">${esc(displayPhone)}</bdi></div>` : ''}
+        ${!isUnknown && !isCallCard ? `<div class="small muted ltr mono"><bdi dir="ltr" class="bidi-phone">${esc(displayPhone)}</bdi></div>` : ''}
+        ${callTarget ? `<div class="small muted op-card-target">📞 ${esc(callTarget.label)}</div>` : ''}
         ${primary?.text ? renderReasonBlockHtml(primary.text) : ''}
       </div>
       <div class="op-callonly-acts">
@@ -153,6 +165,11 @@ function renderCallOnlyQueueCardHtml(row, { canCreateCall = true, openDetails = 
         ${
           canCreateCall
             ? `<button type="button" class="btn btn-gold op-act-btn" data-q-log="${esc(phone)}" data-q-name="${esc(name)}" data-q-topic="${esc(primary?.suggestedTopic || 'پیگیری سفارش و ارسال')}">📝 ثبت گزارش</button>`
+            : ''
+        }
+        ${
+          isUnknown && canTel
+            ? `<button type="button" class="btn btn-sm op-act-btn" data-op-add-customer="${esc(phone)}">👤 ثبت مشتری</button>`
             : ''
         }
       </div>
@@ -223,8 +240,20 @@ function renderUnifiedQueueTab(state, role, unified, profiles, { canCus = true }
   const canViewAllCalls = Boolean(role?.isAdmin) || hasPermission(role, 'crm.view_all');
   const bucketKey = crmUi.queueBucket || 'all';
   const viaKey = crmUi.queueVia || 'all';
+  const operatorKey = crmUi.queueOperator || 'all';
   const normSearch = normalizePersian(queueSearchQuery || '');
   const searchDigits = String(queueSearchQuery || '').replace(/\D+/g, '');
+
+  // ساخت لیست فیلتر اپراتور با همان منطق تب تلفنچی
+  const qOpCounts = new Map();
+  for (const item of unified.items) {
+    if (!item.callTarget) continue;
+    const opKey = item.callTarget.operator || (item.callTarget.ext ? `داخلی ${item.callTarget.ext}` : 'داخلی نامشخص');
+    qOpCounts.set(opKey, (qOpCounts.get(opKey) || 0) + 1);
+  }
+  const queueOperatorOptions = Array.from(qOpCounts.entries())
+    .map(([operator, count]) => ({ operator, count }))
+    .sort((a, b) => b.count - a.count || a.operator.localeCompare(b.operator, 'fa'));
 
   const urgentCount = unified.items.filter((it) =>
     (it.reasonKeys || []).some((k) => URGENT_QUEUE_BUCKETS.has(k))
@@ -241,6 +270,10 @@ function renderUnifiedQueueTab(state, role, unified, profiles, { canCus = true }
   const visibleRows = unified.items.filter((item) => {
     const matchBucket = bucketKey === 'all' || item.reasonKeys.includes(bucketKey);
     const matchVia = viaKey === 'all' || item.vias.includes(viaKey);
+    const itemOpKey = item.callTarget
+      ? (item.callTarget.operator || (item.callTarget.ext ? `داخلی ${item.callTarget.ext}` : 'داخلی نامشخص'))
+      : '';
+    const matchOp = operatorKey === 'all' || itemOpKey === operatorKey;
     const matchFast =
       queueFastFilter === 'all'
         ? true
@@ -253,7 +286,7 @@ function renderUnifiedQueueTab(state, role, unified, profiles, { canCus = true }
         : normalizePersian(item.name || '').includes(normSearch) ||
           (searchDigits && String(item.phone || '').replace(/\D+/g, '').includes(searchDigits)) ||
           String(formatDisplayPhone(item.phone || '')).includes(queueSearchQuery.trim());
-    return matchBucket && matchVia && matchFast && matchSearch;
+    return matchBucket && matchVia && matchOp && matchFast && matchSearch;
   });
 
   const activeRows = visibleRows.filter((item) => !item.orderDisabled);
@@ -261,7 +294,10 @@ function renderUnifiedQueueTab(state, role, unified, profiles, { canCus = true }
   const nextItem = activeRows[0] || null;
   const orderSummaryText = describeCallOrderSummary(unified.callOrder);
 
-  const activeFilterCount = (bucketKey !== 'all' ? 1 : 0) + (viaKey !== 'all' ? 1 : 0);
+  const activeFilterCount =
+    (bucketKey !== 'all' ? 1 : 0) +
+    (viaKey !== 'all' ? 1 : 0) +
+    (operatorKey !== 'all' ? 1 : 0);
 
   const pagedQueue = activeRows.slice(0, crmUi.queueLimit);
   const pagedCalls = (state.calls || []).slice(0, crmUi.callsLimit);
@@ -363,6 +399,21 @@ function renderUnifiedQueueTab(state, role, unified, profiles, { canCus = true }
           ⚙️ فیلتر${activeFilterCount ? ` (${faNumber(activeFilterCount)})` : ''}
         </button>
       </div>
+      ${
+        queueOperatorOptions.length
+          ? `<div class="mob-dropdown-bar">
+              <label class="mob-dropdown-lbl" for="crm-queue-op-filter">📞 اپراتور:</label>
+              <select class="select mob-dropdown-select" id="crm-queue-op-filter" aria-label="فیلتر اپراتور صف پیگیری">
+                <option value="all" ${operatorKey === 'all' ? 'selected' : ''}>همه اپراتورها</option>
+                ${queueOperatorOptions
+                  .map(
+                    (op) => `<option value="${esc(op.operator)}" ${operatorKey === op.operator ? 'selected' : ''}>${esc(op.operator)} (${faNumber(op.count)})</option>`
+                  )
+                  .join('')}
+              </select>
+            </div>`
+          : ''
+      }
 
       <div class="mob-dropdown-bar">
         <label class="mob-dropdown-lbl" for="crm-queue-select">📋 صف من:</label>
@@ -884,6 +935,12 @@ export function renderContactsView(root, ctx, { mode = 'crm', initialTab } = {})
       const canon = toCanonicalPhone(bdayMsgBtn.dataset.bdayMsg);
       const p = profiles.find((x) => x.phone === canon);
       if (p) ctx.actions.openMessageCenter({ phone: p.displayPhone, name: p.name, templateId: 'tpl_birthday' });
+      return;
+    }
+    const addCusBtn = e.target.closest('[data-op-add-customer]');
+    if (addCusBtn) {
+      e.stopPropagation();
+      openQuickCustomerFromTelefonchy(root, ctx, addCusBtn.dataset.opAddCustomer || '', rerender);
     }
   });
 
@@ -1051,6 +1108,7 @@ export function renderContactsView(root, ctx, { mode = 'crm', initialTab } = {})
           body.querySelector('#crm-bs-reset')?.addEventListener('click', () => {
             crmUi.queueBucket = 'all';
             crmUi.queueVia = 'all';
+            crmUi.queueOperator = 'all';
             queueFastFilter = 'all';
             queueSearchQuery = '';
             crmUi.queueLimit = CONTACTS_QUEUE_PAGE_SIZE;
@@ -1063,6 +1121,11 @@ export function renderContactsView(root, ctx, { mode = 'crm', initialTab } = {})
     });
     root.querySelector('#crm-queue-select')?.addEventListener('change', (e) => {
       crmUi.queueBucket = e.target.value || 'all';
+      crmUi.queueLimit = CONTACTS_QUEUE_PAGE_SIZE;
+      rerender();
+    });
+    root.querySelector('#crm-queue-op-filter')?.addEventListener('change', (e) => {
+      crmUi.queueOperator = e.target.value || 'all';
       crmUi.queueLimit = CONTACTS_QUEUE_PAGE_SIZE;
       rerender();
     });

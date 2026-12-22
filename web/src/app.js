@@ -4,7 +4,7 @@ import { store } from './core/store.js';
 import { esc, hasPermission, can, sessionStore, resolveUserDisplayName } from './core/security.js';
 import { faNumber, todayLongPersian, daysUntilJalaliBirthday, toJalaliISO } from './core/jalali.js';
 import { getActiveAdapter } from './services/backendAdapter.js';
-import { showToast, closeDialog, pushOverlayHistory } from './ui/feedback.js';
+import { showToast, closeDialog, pushOverlayHistory, showBusy, hideBusy } from './ui/feedback.js';
 import { renderVideoLoaderHtml } from './ui/loader.js';
 import { NAV_ROUTES, DIAL_PERMS, resolveRouteKey, buildPrimaryNavHtml, buildBottomNavHtml, loadBnavPref } from './core/navMap.js';
 
@@ -148,12 +148,28 @@ async function ensureRepoSubscriptions(repoKeys = []) {
   }
 }
 
-function runLazyAction(loader, fn) {
+function runLazyAction(loader, fn, label = 'در حال بارگذاری...') {
+  let shown = false;
+  const timer = setTimeout(() => {
+    shown = true;
+    showBusy(label);
+  }, 110);
   return Promise.resolve()
     .then(loader)
-    .then(fn)
+    .then((mod) => {
+      clearTimeout(timer);
+      if (shown) {
+        hideBusy();
+        shown = false;
+      }
+      return fn(mod);
+    })
     .catch((err) => {
       showToast(`خطا در بارگذاری ماژول: ${err?.message || 'اتصال را بررسی کنید'}`, 'bad');
+    })
+    .finally(() => {
+      clearTimeout(timer);
+      if (shown) hideBusy();
     });
 }
 

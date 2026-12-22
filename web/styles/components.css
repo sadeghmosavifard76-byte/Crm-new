@@ -4333,7 +4333,8 @@ button.kpi-card:hover {
 
 .u-card-head {
   display: flex;
-  align-items: center;
+  flex-wrap: wrap;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
   min-width: 0;
@@ -4341,11 +4342,11 @@ button.kpi-card:hover {
 
 .u-card-head-main {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   gap: 7px;
   min-width: 0;
-  flex: 1 1 auto;
+  flex: 1 1 180px;
 }
 
 .u-code-pill {
@@ -4382,6 +4383,7 @@ button.kpi-card:hover {
   display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
+  flex: 1 1 120px;
   gap: 5px;
   min-width: 0;
 }
@@ -4390,7 +4392,9 @@ button.kpi-card:hover {
   font-size: 0.94rem;
   font-weight: 800;
   color: var(--ink);
-  word-break: break-word;
+  word-break: normal;
+  overflow-wrap: break-word;
+  line-height: 1.4;
 }
 
 .u-card-status {
@@ -14218,8 +14222,9 @@ tr.is-next-turn-row td {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(24, 6, 12, 0.34);
-  backdrop-filter: blur(3px);
+  background: rgba(16, 8, 12, 0.56);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
 }
 .app-busy-overlay[hidden] {
   display: none;
@@ -14229,14 +14234,15 @@ tr.is-next-turn-row td {
   flex-direction: column;
   align-items: center;
   gap: 10px;
-  padding: 18px 24px;
-  border-radius: 18px;
-  background: var(--surface, #fff);
-  border: 1px solid rgba(212, 175, 55, 0.45);
-  box-shadow: 0 18px 42px rgba(45, 10, 18, 0.28);
-  color: var(--ink, #23181a);
-  font-size: 0.86rem;
+  padding: 8px 16px;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  color: #fff6e0;
+  font-size: 0.9rem;
   font-weight: 700;
+  text-align: center;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.72);
 }
 .app-busy-logo {
   width: 52px;
@@ -14859,13 +14865,14 @@ tr.is-next-turn-row td {
   margin-top: 2px;
 }
 
-/* Reusable Video Loader (Stage 7) */
+/* Reusable Transparent Video Loader */
 .emp-vloader {
   display: inline-flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 8px;
+  background: transparent;
 }
 .emp-vloader.is-inline {
   flex-direction: row;
@@ -14873,23 +14880,28 @@ tr.is-next-turn-row td {
 }
 .emp-vloader-media {
   display: block;
-  object-fit: cover;
-  border-radius: 12px;
-  background: #0b0907;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
+  object-fit: contain;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  filter: drop-shadow(0 6px 16px rgba(0, 0, 0, 0.34));
+  pointer-events: none;
+}
+.emp-vloader-media.is-mp4-fallback {
+  mix-blend-mode: screen;
+  filter: contrast(1.06) brightness(1.04);
 }
 .emp-vloader.is-sm .emp-vloader-media {
-  width: 64px;
-  height: 36px;
-  border-radius: 8px;
+  width: 96px;
+  height: 38px;
 }
 .emp-vloader.is-md .emp-vloader-media {
-  width: 140px;
-  height: 78px;
+  width: 210px;
+  height: 84px;
 }
 .emp-vloader.is-lg .emp-vloader-media {
-  width: 210px;
-  height: 118px;
+  width: 280px;
+  height: 112px;
 }
 .emp-vloader-lbl {
   font-size: 0.84rem;

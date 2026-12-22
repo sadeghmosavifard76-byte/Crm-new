@@ -4,6 +4,7 @@
  */
 import { esc, hasPermission, sessionStore } from '../core/security.js';
 import { openDialog, closeDialog, showToast, showBusy, hideBusy } from './feedback.js';
+import { renderVideoLoaderHtml } from './loader.js';
 import { getActiveAdapter, getSyncInfo } from '../services/backendAdapter.js';
 import { isAutoPushOn, setAutoPush, isAutoPushForced } from '../services/liveSync.js';
 
@@ -118,7 +119,7 @@ export function openConnStatusSheet(ctx) {
   openDialog({
     title: '📶 وضعیت اتصال و به‌روز بودن',
     bottomSheet: true,
-    html: '<div class="cs-sheet" id="cs-body"><p class="small muted">در حال بررسی…</p></div>',
+    html: `<div class="cs-sheet" id="cs-body"><div class="inline-busy">${renderVideoLoaderHtml({ size: 'sm', inline: true, label: 'در حال بررسی…' })}</div></div>`,
     onMount: (body) => {
       const box = body.querySelector('#cs-body');
 

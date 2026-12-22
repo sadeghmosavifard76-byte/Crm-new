@@ -34,6 +34,7 @@ import {
   markQueueCustomerHandled,
 } from '../core/crmEngine.js';
 import { ORDER_STATUSES } from '../core/store.js';
+import { resolveCallTargetInfo } from '../core/callTarget.js';
 import { renderTierBadgeButton } from '../core/tiers.js';
 import { openDialog, showToast } from './feedback.js';
 import { contactActionsHtml } from './contactActions.js';
@@ -456,13 +457,27 @@ export function renderOperatorCardHtml(itemOrProfile, opts = {}) {
   const rawName = String(q?.name || p?.name || '').trim();
   const isUnknown = !rawName || rawName === 'شماره ناشناس' || rawName === 'ناشناس' || rawName === 'مخاطب' || rawName === 'مخاطب خط تلفن';
   const name = isUnknown ? 'ناشناس' : rawName;
+  const primary = q?.primaryReason || null;
+  const reasonKeySet = new Set(Array.isArray(q?.reasonKeys) ? q.reasonKeys : []);
+  const isCallCard = Boolean(
+    q?.callTarget ||
+    reasonKeySet.has('pbx_missed') ||
+    reasonKeySet.has('telefonchy_in') ||
+    reasonKeySet.has('retry') ||
+    ['pbx_missed', 'telefonchy_in', 'retry'].includes(primary?.key)
+  );
+  const callTarget = isCallCard ? (q?.callTarget || resolveCallTargetInfo(p?.pbxCalls?.[0] || p?.calls?.[0] || null)) : null;
   const titleHtml = isUnknown
     ? `ناشناس · <bdi dir="ltr" class="bidi-phone">${esc(displayPhone)}</bdi>`
-    : esc(name);
-  const phoneSubHtml = !isUnknown
+    : isCallCard
+      ? `${esc(name)} · <bdi dir="ltr" class="bidi-phone">${esc(displayPhone)}</bdi>`
+      : esc(name);
+  const phoneSubHtml = !isUnknown && !isCallCard
     ? `<div class="small muted op-card-phone"><bdi dir="ltr" class="bidi-phone">${esc(displayPhone)}</bdi></div>`
     : '';
-  const primary = q?.primaryReason || null;
+  const targetLineHtml = callTarget
+    ? `<div class="small muted op-card-target">📞 ${esc(callTarget.label)}</div>`
+    : '';
   const extraReasons = (q?.reasons || []).slice(1, 4);
   const vias = Array.isArray(q?.vias) ? q.vias : [];
   const openPromises = p?.openPromises || [];
@@ -529,6 +544,7 @@ export function renderOperatorCardHtml(itemOrProfile, opts = {}) {
             ${primary ? `<span class="pill pill-${esc(primary.tone)}">${esc(primary.label)}</span>` : ''}
           </div>
           ${phoneSubHtml}
+          ${targetLineHtml}
           ${primary?.text ? renderReasonBlockHtml(primary.text) : ''}
         </div>
         <details class="op-card-kebab">
@@ -594,9 +610,11 @@ export function renderOperatorCardHtml(itemOrProfile, opts = {}) {
             : ''
         }
         ${
-          !hideProfileBtn
-            ? `<button type="button" class="btn op-act-btn" data-open-profile="${esc(phone)}">👤 پروفایل</button>`
-            : ''
+          isUnknown && hasRealPhone
+            ? `<button type="button" class="btn btn-sm op-act-btn" data-op-add-customer="${esc(phone)}">👤 ثبت مشتری</button>`
+            : !hideProfileBtn
+              ? `<button type="button" class="btn op-act-btn" data-open-profile="${esc(phone)}">👤 پروفایل</button>`
+              : ''
         }
       </div>
     </article>

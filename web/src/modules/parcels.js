@@ -15,6 +15,7 @@ import { accRepo, Money } from '../core/accountingEngine.js';
 import { parsePostalReceiptText } from '../services/importExport.js';
 import { extractReceiptFromFile, openPostalPrintModal } from '../services/pdfReceiptService.js';
 import { openDialog, showToast, renderBarList, pushOverlayHistory } from '../ui/feedback.js';
+import { renderVideoLoaderHtml } from '../ui/loader.js';
 import {
   getSavedViewMode,
   renderViewToggleHtml,
@@ -1159,7 +1160,7 @@ export function openReceiptImportModal(ctx) {
                 </div>
               </div>
               <progress class="bar-progress ok" max="100" value="${pct}"></progress>
-              ${snapFn && (r.matchedOrderId || reviewMode === 'sus') ? '<div class="rcp-snap-box mt-2"><img id="rcp-snap-img" alt="عکس ردیف از PDF" class="rcp-snap" hidden /><span class="small muted" id="rcp-snap-wait">در حال آماده‌سازی عکس…</span></div><div class="small muted">برای بزرگ‌کردن، روی عکس بزن.</div>' : ''}
+              ${snapFn && (r.matchedOrderId || reviewMode === 'sus') ? `<div class="rcp-snap-box mt-2"><img id="rcp-snap-img" alt="عکس ردیف از PDF" class="rcp-snap" hidden /><span class="small muted inline-busy" id="rcp-snap-wait">${renderVideoLoaderHtml({ size: 'sm', inline: true, label: 'در حال آماده‌سازی عکس…' })}</span></div><div class="small muted">برای بزرگ‌کردن، روی عکس بزن.</div>` : ''}
               <div class="grid-2 mt-2">
                 <div class="field"><label>نام گیرنده (دقیق)</label><input class="input" id="rcp-one-name" value="${esc(r.cleanName || r.name)}" /></div>
                 <div class="field"><label>شهر (دقیق)</label><input class="input" id="rcp-one-city" value="${esc(r.city)}" /></div>

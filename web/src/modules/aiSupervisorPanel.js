@@ -2,6 +2,7 @@ import { esc, safeJsonParse, sessionStore } from '../core/security.js';
 import { displayJalali, faNumber, toJalaliISO } from '../core/jalali.js';
 import { resolveServerApiBase } from '../ui/invitePage.js';
 import { closeDialog, openDialog, showToast } from '../ui/feedback.js';
+import { renderVideoLoaderHtml } from '../ui/loader.js';
 
 const AREA_META = Object.freeze({
   orders: { label: 'سفارش‌ها', route: 'orders' },
@@ -488,7 +489,7 @@ export async function mountAiSupervisorSection({ container, ctx, onBadgeUpdate }
   }
 
   function renderToday() {
-    if (!overview) return `<p class="small muted">در حال دریافت وضعیت…</p>`;
+    if (!overview) return `<div class="empty-state" aria-busy="true">${renderVideoLoaderHtml({ size: 'sm', inline: true, label: 'در حال دریافت وضعیت…' })}</div>`;
     const c = overview.counts;
     const lr = overview.lastRun;
     const nar = lr?.narrative;
@@ -568,7 +569,7 @@ export async function mountAiSupervisorSection({ container, ctx, onBadgeUpdate }
                       isExp
                         ? `<div class="aisup-items-box">${
                             !det
-                              ? `<p class="small muted">در حال دریافت…</p>`
+                              ? `<div class="inline-busy">${renderVideoLoaderHtml({ size: 'sm', inline: true, label: 'در حال دریافت…' })}</div>`
                               : !det.items.length
                                 ? `<p class="small muted">مورد جزئی ثبت نشده است.</p>`
                                 : det.items
@@ -647,7 +648,7 @@ export async function mountAiSupervisorSection({ container, ctx, onBadgeUpdate }
   }
 
   function renderSettings() {
-    if (!settings) return `<p class="small muted">در حال دریافت تنظیمات…</p>`;
+    if (!settings) return `<div class="empty-state" aria-busy="true">${renderVideoLoaderHtml({ size: 'sm', inline: true, label: 'در حال دریافت تنظیمات…' })}</div>`;
     const sc = secrets || { geminiKey: { set: false, hint: '' }, baleToken: { set: false, hint: '' }, baleChatIds: '', baleListen: false, monitorKey: { set: false, createdAt: 0 } };
     const maxRun = historyRuns.reduce((m, r) => Math.max(m, asNum(r.counts?.open)), 1);
     return `
@@ -735,7 +736,7 @@ export async function mountAiSupervisorSection({ container, ctx, onBadgeUpdate }
       <div class="aisup-root">
         ${renderTabs()}
         ${statusMsg ? `<div class="aisup-err">${esc(statusMsg)}</div>` : ''}
-        ${loading ? `<p class="small muted">در حال دریافت…</p>` : ''}
+        ${loading ? `<div class="inline-busy">${renderVideoLoaderHtml({ size: 'sm', inline: true, label: 'در حال دریافت…' })}</div>` : ''}
         <div class="aisup-body">
           ${tab === 'today' ? renderToday() : tab === 'findings' ? renderFindings() : tab === 'fixes' ? renderFixes() : renderSettings()}
         </div>

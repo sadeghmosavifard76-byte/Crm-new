@@ -7,6 +7,7 @@ import { daysBetweenJalali } from '../core/jalaliMath.js';
 import { faNumber, formatCodeFa, formatToman, todayLongPersian, daysUntilJalaliBirthday, displayJalali, toJalaliISO } from '../core/jalali.js';
 import { NAV_ROUTES, TODAY_SHORTCUT_SPECS, TODAY_WS_ROUTE_KEYS } from '../core/navMap.js';
 import { openDialog, showToast } from '../ui/feedback.js';
+import { renderVideoLoaderHtml } from '../ui/loader.js';
 
 let TODAY_STATS_CACHE = { key: '', value: null };
 
@@ -748,7 +749,7 @@ export function renderTodayView(root, ctx) {
               </div>
             </div>
             <div class="mt-2" id="today-reminders-body">
-              <p class="muted small">در حال بررسی سررسیدها...</p>
+              <div class="inline-busy">${renderVideoLoaderHtml({ size: 'sm', inline: true, label: 'در حال بررسی سررسیدها...' })}</div>
             </div>
           </section>`
         : ''
@@ -946,12 +947,14 @@ async function hydrateTodayRemindersPanel(root, ctx) {
             const phoneLineHtml = !isUnknown
               ? `<div class="small muted"><bdi dir="ltr" class="bidi-phone">${esc(formattedPh)}</bdi></div>`
               : '';
+            const targetInfo = crmMod.resolveCallTargetInfo ? crmMod.resolveCallTargetInfo(c) : { label: 'داخلی نامشخص' };
             return `
             <div class="order-card compact-row">
               <div class="order-card-top">
                 <div class="min-w-0">
                   <strong>📵 ${titleHtml}</strong>
                   ${phoneLineHtml}
+                  <div class="small muted">📞 ${esc(targetInfo.label)}</div>
                   <div class="small muted">تماس بی‌پاسخ خط ${c.date ? `· ${displayJalali(c.date)} ${esc(c.time || '')}` : ''}</div>
                 </div>
                 <button type="button" class="btn btn-sm btn-gold" data-today-act="go-crm">پیگیری</button>

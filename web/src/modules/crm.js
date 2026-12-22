@@ -821,8 +821,8 @@ export function bindCrmSubTabEvents(root, ctx, profiles, analyticsBundle, listCt
             missed: Boolean(c.missed),
             result: c.result || (c.missed ? 'بی‌پاسخ' : 'پاسخ داده شد'),
             topic: c.topic || 'تماس خط تلفن (PBX)',
-            operator: c.operator || 'خط فروش',
-            extName: c.operator || 'خط فروش',
+            operator: c.operator || '',
+            extName: c.operator || '',
           });
         }
       });

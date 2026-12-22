@@ -54,7 +54,7 @@ function openRotateCropDialog(ctx, photo, { onSaved }) {
       <div class="pph-crop-wrap">
         <div class="pph-crop-stage">
           <img id="pph-crop-img" class="pph-crop-img" alt="پیش‌نمایش ویرایش عکس" />
-          <div id="pph-crop-loading" class="small muted">در حال آماده‌سازی تصویر...</div>
+          <div id="pph-crop-loading" class="small muted inline-busy">${renderVideoLoaderHtml({ size: 'sm', inline: true, label: 'در حال آماده‌سازی تصویر...' })}</div>
         </div>
         <div class="pph-crop-actions">
           <button type="button" class="btn btn-sm" id="pph-rot-left">↺ ۹۰° چپ</button>
