@@ -29,6 +29,15 @@ const STATUS_OPTS = Object.freeze([
   ['all', 'همه'],
 ]);
 
+export const DEFAULT_GEMINI_BASE_URL = 'https://uivlfxbtrsxwmolgrkjr.supabase.co/functions/v1/Gemini-relay';
+export const DEFAULT_SUPERVISOR_MODEL = 'gemini-3.5-flash-lite';
+
+export const AI_DATA_LEVEL_OPTS = Object.freeze([
+  ['full', 'کامل (نام، شماره، آدرس و سفارش‌های لازم)'],
+  ['masked', 'شماره و آدرس ناقص'],
+  ['summary', 'فقط خلاصه (بدون مشخصات فردی)'],
+]);
+
 const THRESHOLD_LABELS = Object.freeze({
   pendingOrderDays: 'ماندن در انتظار (روز)',
   packingOrderDays: 'ماندن در بسته‌بندی (روز)',
@@ -198,10 +207,22 @@ export function parseInbox(raw) {
 export function parseSettings(raw) {
   const s = asObj(raw);
   const th = asObj(s.thresholds);
+  const lvl = ['full', 'masked', 'summary'].includes(s.aiDataLevel) ? s.aiDataLevel : 'full';
+  const managers = asArr(s.trustedManagers)
+    .map((m) => ({
+      name: asStr(asObj(m).name).slice(0, 60).trim() || 'مدیر',
+      baleChatId: asStr(asObj(m).baleChatId).slice(0, 32).replace(/\s+/g, ''),
+    }))
+    .filter((m) => /^-?\d{4,20}$/.test(m.baleChatId))
+    .slice(0, 20);
   return {
     enabled: s.enabled !== false,
     baleEnabled: s.baleEnabled !== false,
     llmEnabled: s.llmEnabled !== false,
+    geminiBaseUrl: asStr(s.geminiBaseUrl).slice(0, 260).trim() || DEFAULT_GEMINI_BASE_URL,
+    geminiModel: asStr(s.geminiModel).slice(0, 80).trim() || DEFAULT_SUPERVISOR_MODEL,
+    aiDataLevel: lvl,
+    trustedManagers: managers,
     dailyHour: asNum(s.dailyHour, 8),
     quickEveryMin: asNum(s.quickEveryMin, 60),
     notifyMinSeverity: SEV_META[s.notifyMinSeverity] ? s.notifyMinSeverity : 'warn',
@@ -375,14 +396,14 @@ function openRevokeConfirmDialog(onConfirm) {
   });
 }
 
-export async function mountAiSupervisorSection({ container, ctx, onBadgeUpdate } = {}) {
+export async function mountAiSupervisorSection({ container, ctx, onBadgeUpdate, initialTab = 'today', settingsOnly = false } = {}) {
   if (!container) return;
   if (!isOwnerOnline(ctx?.store)) {
     container.innerHTML = '';
     return;
   }
 
-  let tab = 'today';
+  let tab = settingsOnly ? 'settings' : (initialTab || 'today');
   let overview = null;
   let findings = [];
   let expandedFindingId = '';
@@ -658,6 +679,18 @@ export async function mountAiSupervisorSection({ container, ctx, onBadgeUpdate }
         <label class="aisup-check"><input type="checkbox" id="aisup-s-llm" ${settings.llmEnabled ? 'checked' : ''} /><span>تحلیل هوش مصنوعی</span></label>
         <p class="small muted">خاموش = هیچ داده‌ای به هوش مصنوعی بیرونی نمی‌رود</p>
         <div class="aisup-grid-2">
+          <div class="field">
+            <label for="aisup-s-relay">آدرس رله Gemini</label>
+            <input class="input ltr" type="url" id="aisup-s-relay" autocomplete="off" value="${esc(settings.geminiBaseUrl)}" placeholder="${esc(DEFAULT_GEMINI_BASE_URL)}" />
+          </div>
+          <div class="field">
+            <label for="aisup-s-model">مدل پیش‌فرض</label>
+            <input class="input ltr" type="text" id="aisup-s-model" autocomplete="off" value="${esc(settings.geminiModel)}" placeholder="${esc(DEFAULT_SUPERVISOR_MODEL)}" />
+          </div>
+          <div class="field">
+            <label for="aisup-s-datalevel">سطح اطلاعات ارسالی به AI</label>
+            <select class="select" id="aisup-s-datalevel">${AI_DATA_LEVEL_OPTS.map(([k, lbl]) => `<option value="${esc(k)}" ${settings.aiDataLevel === k ? 'selected' : ''}>${esc(lbl)}</option>`).join('')}</select>
+          </div>
           <div class="field"><label for="aisup-s-hour">ساعت گزارش روزانه</label><input class="input" type="text" inputmode="numeric" data-numeric="int" data-min="0" data-max="23" id="aisup-s-hour" value="${esc(settings.dailyHour)}" /></div>
           <div class="field"><label for="aisup-s-min">فاصله بررسی سریع (دقیقه)</label><input class="input" type="text" inputmode="numeric" data-numeric="int" data-min="15" data-max="1440" id="aisup-s-min" value="${esc(settings.quickEveryMin)}" /></div>
           <div class="field"><label for="aisup-s-sev">حداقل شدت اعلان</label><select class="select" id="aisup-s-sev">${Object.entries(SEV_META).map(([k, v]) => `<option value="${esc(k)}" ${settings.notifyMinSeverity === k ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select></div>
@@ -670,12 +703,26 @@ export async function mountAiSupervisorSection({ container, ctx, onBadgeUpdate }
             )
             .join('')}
         </div>
+        <div class="aisup-section">
+          <strong>مدیران مورد اعتماد (خواندن و پرسش در ربات مالک)</strong>
+          <p class="small muted">مدیران فقط خواندن و پرسش دارند؛ تأیید اقدام نوشتنی و حذف فقط در اختیار مالک است.</p>
+          <div class="aisup-usage-list" id="aisup-mgr-list">
+            ${(settings.trustedManagers || []).length
+              ? settings.trustedManagers.map((m, idx) => `<div class="aisup-usage-row"><span>${esc(m.name)} · <span class="ltr">${esc(m.baleChatId)}</span></span><button type="button" class="btn btn-danger btn-sm" data-aisup-del-mgr="${idx}">حذف</button></div>`).join('')
+              : '<p class="small muted">هنوز مدیری اضافه نشده است.</p>'}
+          </div>
+          <div class="aisup-grid-2">
+            <div class="field"><label for="aisup-mgr-name">نام مدیر</label><input class="input" type="text" id="aisup-mgr-name" autocomplete="off" placeholder="مثلاً علی" /></div>
+            <div class="field"><label for="aisup-mgr-id">شناسه چت بله</label><input class="input ltr" type="text" inputmode="numeric" data-digits-only="1" id="aisup-mgr-id" autocomplete="off" placeholder="مثلاً 123456789" /></div>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" id="aisup-add-mgr">افزودن مدیر</button>
+        </div>
         <button type="submit" class="btn btn-primary btn-sm">ذخیره تنظیمات</button>
       </form>
 
       <div class="aisup-section aisup-secrets-card">
         <strong>اتصال‌ها (بله و هوش مصنوعی)</strong>
-        <p class="small muted">ربات بلهٔ ناظر را جدا از ربات فروش در @botfather بسازید و توکنش را اینجا بگذارید. ربات‌ها نباید توکن مشترک داشته باشند.</p>
+        <p class="small aisup-warn-text">⚠️ ربات مالک باید توکن جدا از ربات فروشگاه داشته باشد؛ توکن مشترک باعث تداخل getUpdates می‌شود.</p>
         <div class="field">
           <label for="aisup-sec-gemini">کلید Gemini</label>
           <div class="aisup-secret-row">
@@ -734,11 +781,11 @@ export async function mountAiSupervisorSection({ container, ctx, onBadgeUpdate }
   function render() {
     container.innerHTML = `
       <div class="aisup-root">
-        ${renderTabs()}
+        ${settingsOnly ? '' : renderTabs()}
         ${statusMsg ? `<div class="aisup-err">${esc(statusMsg)}</div>` : ''}
         ${loading ? `<div class="inline-busy">${renderVideoLoaderHtml({ size: 'sm', inline: true, label: 'در حال دریافت…' })}</div>` : ''}
         <div class="aisup-body">
-          ${tab === 'today' ? renderToday() : tab === 'findings' ? renderFindings() : tab === 'fixes' ? renderFixes() : renderSettings()}
+          ${settingsOnly || tab === 'settings' ? renderSettings() : tab === 'today' ? renderToday() : tab === 'findings' ? renderFindings() : renderFixes()}
         </div>
       </div>
     `;
@@ -872,12 +919,39 @@ export async function mountAiSupervisorSection({ container, ctx, onBadgeUpdate }
       });
     });
 
+    container.querySelector('#aisup-add-mgr')?.addEventListener('click', () => {
+      const name = String(container.querySelector('#aisup-mgr-name')?.value || '').trim() || 'مدیر';
+      const baleChatId = String(container.querySelector('#aisup-mgr-id')?.value || '').replace(/\s+/g, '');
+      if (!/^-?\d{4,20}$/.test(baleChatId)) {
+        showToast('شناسه چت بله معتبر نیست (فقط عدد).', 'warn');
+        return;
+      }
+      const list = Array.isArray(settings.trustedManagers) ? [...settings.trustedManagers] : [];
+      if (!list.some((m) => m.baleChatId === baleChatId)) {
+        list.push({ name, baleChatId });
+        settings.trustedManagers = list;
+      }
+      render();
+    });
+
+    container.querySelectorAll('[data-aisup-del-mgr]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.aisupDelMgr);
+        settings.trustedManagers = (settings.trustedManagers || []).filter((_, i) => i !== idx);
+        render();
+      });
+    });
+
     container.querySelector('#aisup-settings-form')?.addEventListener('submit', async (ev) => {
       ev.preventDefault();
       const body = {
         enabled: Boolean(container.querySelector('#aisup-s-enabled')?.checked),
         baleEnabled: Boolean(container.querySelector('#aisup-s-bale')?.checked),
         llmEnabled: Boolean(container.querySelector('#aisup-s-llm')?.checked),
+        geminiBaseUrl: String(container.querySelector('#aisup-s-relay')?.value || '').trim() || DEFAULT_GEMINI_BASE_URL,
+        geminiModel: String(container.querySelector('#aisup-s-model')?.value || '').trim() || DEFAULT_SUPERVISOR_MODEL,
+        aiDataLevel: container.querySelector('#aisup-s-datalevel')?.value || 'full',
+        trustedManagers: settings.trustedManagers || [],
         dailyHour: Number(container.querySelector('#aisup-s-hour')?.value),
         quickEveryMin: Number(container.querySelector('#aisup-s-min')?.value),
         notifyMinSeverity: container.querySelector('#aisup-s-sev')?.value,

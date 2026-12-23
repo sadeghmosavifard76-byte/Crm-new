@@ -30,7 +30,13 @@ import {
   getChatCacheScopeToken,
 } from './chatSecurity.mjs';
 import { createChatAttachmentStore } from './chatAttachments.mjs';
-import { computeStaffManagementReport } from './staffAnalytics.mjs';
+import {
+  computeStaffManagementReport,
+  getPeriodWindow,
+  normalizeReportPeriod,
+  toStaffReportCsv,
+} from './staffAnalytics.mjs';
+import { createBaleLinksStore } from './baleLinks.mjs';
 import { createSupervisor } from './aiSupervisor.mjs';
 import { createBaleOwnerBot } from './baleOwnerBot.mjs';
 import { createProductPhotoStore, canProductPhoto } from './productPhotos.mjs';
@@ -333,6 +339,7 @@ const accounts = createAccountsStore({
   inviteTtlMs: INVITE_TTL_SECONDS * 1000,
 });
 const auditLog = createAuditLogger({ dataDir: DATA_DIR });
+const baleLinks = createBaleLinksStore({ dataDir: DATA_DIR });
 // ناظر هوشمند: پیش‌فرض فقط‌خواندنی؛ نوشتن فقط با تأیید موردی مالک (aiSupervisor.mjs)
 const supervisor = createSupervisor({
   dataDir: DATA_DIR,
@@ -2565,7 +2572,53 @@ async function handleAccountsApi(req, res, pathname) {
     const page = Number(reqUrl.searchParams.get('page') || 1);
     const limit = Number(reqUrl.searchParams.get('limit') || 50);
     const event = String(reqUrl.searchParams.get('event') || '').trim();
-    return sendJson(req, res, 200, { ok: true, ...auditLog.query({ page, limit, event }) }), true;
+    const actor = String(reqUrl.searchParams.get('actor') || '').trim();
+    const sinceMs = Number(reqUrl.searchParams.get('since') || 0);
+    const untilMs = reqUrl.searchParams.get('until') ? Number(reqUrl.searchParams.get('until')) : Infinity;
+    return sendJson(req, res, 200, { ok: true, ...auditLog.query({ page, limit, event, actor, sinceMs, untilMs }) }), true;
+  }
+
+  if (pathname === '/api/v1/admin/bale-links' && method === 'GET') {
+    return sendJson(req, res, 200, { ok: true, links: baleLinks.listLinks(), pending: baleLinks.listPendingCodes() }), true;
+  }
+  if (pathname === '/api/v1/admin/bale-links/code' && method === 'POST') {
+    const body = await readJsonBody(req, 4096);
+    const out = baleLinks.issueCode({
+      userId: body?.userId || '',
+      userName: body?.userName || '',
+      userEmail: body?.userEmail || '',
+      createdBy: owner.email,
+      ttlMs: body?.ttlMinutes ? Number(body.ttlMinutes) * 60_000 : undefined,
+    });
+    if (!out.ok) return sendJson(req, res, 400, out), true;
+    auditLog.append({
+      event: 'bale_link_code_issued',
+      actor: owner.email,
+      role: owner.role,
+      target: out.pending?.userName || out.pending?.userEmail || out.pending?.id,
+      ip: clientIp(req),
+    });
+    return sendJson(req, res, 201, {
+      ok: true,
+      code: out.code,
+      pending: out.pending,
+      note: 'این کد اتصال یک‌بارمصرف فقط همین یک‌بار نمایش داده می‌شود.',
+    }), true;
+  }
+  if (pathname === '/api/v1/admin/bale-links/revoke' && method === 'POST') {
+    const body = await readJsonBody(req, 4096);
+    const resRevoke = body?.codeId
+      ? baleLinks.revokeCode(body.codeId)
+      : baleLinks.revokeLink(body?.id || body?.baleChatId || '');
+    if (!resRevoke.ok) return sendJson(req, res, 404, resRevoke), true;
+    auditLog.append({
+      event: 'bale_link_revoked',
+      actor: owner.email,
+      role: owner.role,
+      target: String(body?.codeId || body?.id || body?.baleChatId || '').slice(0, 80),
+      ip: clientIp(req),
+    });
+    return sendJson(req, res, 200, { ok: true, links: baleLinks.listLinks(), pending: baleLinks.listPendingCodes() }), true;
   }
 
   if (pathname === '/api/v1/admin/users' && method === 'GET') {
@@ -3494,17 +3547,34 @@ async function handleApi(req, res, pathname) {
     return sendJson(req, res, 200, { ok: true, accepted: supervisor.recordClientEvents(body?.events, user.role) });
   }
 
-  if (pathname === '/api/v1/analytics/staff-report' && req.method === 'GET') {
+  if ((pathname === '/api/v1/analytics/staff-report' || pathname === '/api/v1/analytics/staff-report/csv') && req.method === 'GET') {
     const user = authenticate(req);
     if (!user) return sendJson(req, res, 401, { error: 'ابتدا با حساب کاربری خود وارد سرور شوید.' });
     if (!canViewStaffReport(user)) {
       auditLog.append({ event: 'forbidden_403', actor: user.email, role: user.role, target: pathname, ip: clientIp(req) });
       return sendJson(req, res, 403, { error: 'دسترسی به گزارش مدیریتی پرسنل فقط برای مدیر کل یا دارای مجوز است.' });
     }
+    const qs = new URL(req.url || '/', 'http://localhost').searchParams;
+    const period = normalizeReportPeriod(qs.get('period') || 'week');
+    const win = getPeriodWindow(period);
     const db = readDb();
     const report = computeStaffManagementReport(db, {
       accountsUsers: accounts.listUsers(),
+      period,
+      auditEntries: auditLog.readRange({ sinceMs: win.prevStart, untilMs: win.curEnd }),
+      baleLinks: baleLinks.listLinks(),
     });
+    if (pathname.endsWith('/csv')) {
+      const csv = toStaffReportCsv(report);
+      res.writeHead(200, {
+        'Content-Type': 'text/csv; charset=utf-8',
+        'Content-Disposition': `attachment; filename="staff-report-${period}.csv"`,
+        'X-Content-Type-Options': 'nosniff',
+        'Cache-Control': 'no-store',
+      });
+      res.end(csv);
+      return;
+    }
     return sendJson(req, res, 200, { ok: true, report });
   }
 
