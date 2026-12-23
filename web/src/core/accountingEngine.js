@@ -1148,7 +1148,29 @@ export const Calc = Object.freeze({
       };
     }
 
-    const netSales = gross - returnAmount;
+    const sharedDiscountAmount = Math.max(
+      0,
+      Math.min(gross, Money.roundMoney(order.discountAmount ?? orderFin?.discountAmount ?? 0))
+    );
+    const sharedDiscountShareBp = sharedDiscountAmount > 0
+      ? Math.max(0, Math.min(10000, Math.trunc(Number(order.platformDiscountShareBp ?? orderFin?.platformDiscountShareBp ?? 0) || 0)))
+      : 0;
+    let sharedDiscountInfo = null;
+    let netSales = gross - returnAmount;
+    if (sharedDiscountAmount > 0 && gross > 0) {
+      sharedDiscountInfo = computeSharedDiscountBreakdown({
+        grossPrice: gross,
+        discountAmount: sharedDiscountAmount,
+        platformShareBp: sharedDiscountShareBp,
+      });
+      if (returnAmount > 0) {
+        const retRatioBp = Math.min(10000, Math.round((returnAmount / gross) * 10000));
+        const retInfo = computeSharedDiscountReturnBreakdown(sharedDiscountInfo, retRatioBp);
+        netSales = Math.max(0, sharedDiscountInfo.settlementBase - retInfo.settlementBaseReversed);
+      } else {
+        netSales = sharedDiscountInfo.settlementBase;
+      }
+    }
     // گام ۲: خواندن کارمزد از جدول بازه‌ای بر اساس تاریخ فروش سفارش (نه تاریخ امروز/تسویه)
     const feeResolved = Fees.resolveFeeBp(payKey, order.date, extraCtx?.platformConfigs || null, settings);
     const payBp = feeResolved.feeBp;

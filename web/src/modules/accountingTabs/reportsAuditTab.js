@@ -842,15 +842,15 @@ export function renderReportsAuditTab(container, shared) {
             </div>
             <div class="field">
               <label for="sd-pct">درصد سهم پلتفرم از تخفیف *</label>
-              <input class="input ltr" id="sd-pct" type="number" min="0" max="100" step="0.1" required value="50" />
+              <input class="input ltr" id="sd-pct" type="text" inputmode="decimal" required value="50" />
             </div>
             <div class="field">
               <label for="sd-start">تاریخ شروع (شمسی)</label>
-              <input class="input ltr" id="sd-start" placeholder="1405/01/01" />
+              <input class="input ltr" id="sd-start" data-jalali-date placeholder="1405/01/01" />
             </div>
             <div class="field">
               <label for="sd-end">تاریخ پایان (شمسی)</label>
-              <input class="input ltr" id="sd-end" placeholder="1405/01/31" />
+              <input class="input ltr" id="sd-end" data-jalali-date placeholder="1405/01/31" />
             </div>
           </div>
           <div class="toolbar justify-end gap-xs">

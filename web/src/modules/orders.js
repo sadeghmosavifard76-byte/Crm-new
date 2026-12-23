@@ -3068,9 +3068,16 @@ export function openOrderFormModal(ctx, editId = null, { linkOrder = null, prefi
         // همگام‌سازی واحد خطوط و اعداد مالی با ماژول حسابداری (با بررسی صریح ماه بسته و سند تعدیل)
         const savedOrderRef = ctx.store.getState().orders.find((x) => x.id === savedOrderId) || { id: savedOrderId, ...payload };
         if (accRepo.isPeriodClosed(valid.normalizedDate)) {
+          const calcEffSales = (ordObj) => {
+            const p = Number(ordObj?.grossPrice ?? ordObj?.amountToman ?? ordObj?.amount ?? 0);
+            const d = Math.max(0, Math.min(p, Number(ordObj?.discountAmount || 0)));
+            if (d <= 0) return p;
+            const sBp = Math.max(0, Math.min(10000, Math.trunc(Number(ordObj?.platformDiscountShareBp) || 0)));
+            return p - d + Math.round((d * sBp) / 10000);
+          };
           const prevTot = existing
             ? {
-                sales: Number(existing.grossPrice ?? existing.amountToman ?? existing.amount ?? 0),
+                sales: calcEffSales(existing),
                 commission: 0,
                 buy: Number(existing.accounting?.buyCost ?? 0),
                 ship: Number(existing.accounting?.shipCost ?? 0),
@@ -3078,7 +3085,7 @@ export function openOrderFormModal(ctx, editId = null, { linkOrder = null, prefi
               }
             : { sales: 0, commission: 0, buy: 0, ship: 0, refund: 0 };
           const nextTot = {
-            sales: Number(savedOrderRef.grossPrice ?? savedOrderRef.amount ?? 0),
+            sales: calcEffSales(savedOrderRef),
             commission: 0,
             buy: Number(savedOrderRef.accounting?.buyCost ?? 0),
             ship: Number(savedOrderRef.accounting?.shipCost ?? 0),
@@ -3536,6 +3543,7 @@ export function openExcelImportModal(ctx) {
       // همگام‌سازی سفارش‌های واردشده با حسابداری (با بررسی صریح ماه مالی بسته)
       const actor = ctx.store.getState().settings.operatorName || 'کاربر';
       let closedSkipped = 0;
+      const openImportedOrders = [];
       for (const ord of createdOrders) {
         if (accRepo.isPeriodClosed(ord.date)) {
           closedSkipped += 1;
@@ -3558,8 +3566,16 @@ export function openExcelImportModal(ctx) {
         }
         try {
           syncOrderFinFromOrderLines({ order: ord, accRepo, orderDate: ord.date, actor });
+          openImportedOrders.push(ord);
         } catch (err) {
           showToast(err?.message || `خطا در همگام‌سازی حسابداری سفارش #${ord.code}`, 'bad');
+        }
+      }
+      if (openImportedOrders.length > 0) {
+        try {
+          accRepo.syncOrdersCashTxns(openImportedOrders, ordersMetaRepo.getAllOm(), { actor });
+        } catch (err) {
+          showToast(err?.message || 'خطا در بازسازی تراکنش‌های نقدی سفارش‌های ایمپورت‌شده', 'bad');
         }
       }
       close();
