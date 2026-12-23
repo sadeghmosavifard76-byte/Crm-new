@@ -411,6 +411,9 @@ export function deriveOrderParcels(order) {
         ...(p.postageCost !== undefined && p.postageCost !== null && p.postageCost !== ''
           ? { postageCost: Math.max(0, Math.round(Number(p.postageCost) || 0)) }
           : {}),
+        ...(p.notified !== undefined ? { notified: Boolean(p.notified) } : {}),
+        ...(p.notifiedAt ? { notifiedAt: Number(p.notifiedAt) || p.notifiedAt } : {}),
+        ...(p.notifiedBy ? { notifiedBy: cleanText(p.notifiedBy, 60) } : {}),
       }));
   }
 
@@ -424,6 +427,7 @@ export function deriveOrderParcels(order) {
       supplierId: cleanText(order.supplierId || '', 60),
       date: cleanText(order.parcel?.date || order.date || '', 20),
       lineIds: [...allLineIds],
+      ...(order.barcodeNotified ? { notified: true } : {}),
     },
   ];
 }
@@ -707,6 +711,7 @@ export function attachParcelToOrderLines(
     shipStatus: coverage.status,
     status: isFullShip ? 'shipped' : order.status === 'cancelled' ? 'cancelled' : 'packing',
     delay: isFullShip && delayDays !== null ? delayDays : (isFullShip ? order.delay ?? null : null),
+    barcodeNotified: nextParcels.length > 0 && nextParcels.every((p) => Boolean(p.notified)),
     match_reason: source === 'packing-scan' ? 'اسکن دوربین در بسته‌بندی' : source === 'parcel-assign' ? 'اتصال بسته به خطوط سفارش' : 'ثبت بارکد به خطوط سفارش',
     updatedAt: Date.now(),
   };
@@ -867,3 +872,229 @@ export function computeOrderLinesProfitBreakdown(order, orderFin = null) {
     byProduct: Object.values(byProduct),
   };
 }
+
+/**
+ * تشخیص قطعی نقش بسته‌بند (packer) بر اساس وضعیت نقش کلاینت
+ */
+export function isPackerRoleState(roleState) {
+  if (!roleState || typeof roleState !== 'object') return false;
+  const r = String(roleState.role || '').trim().toLowerCase();
+  const rk = String(roleState.roleKey || '').trim().toLowerCase();
+  return r === 'packer' || rk === 'packer';
+}
+
+/**
+ * آیا نقش اجازه دیدن قیمت خرید (`buyPrice`) خطوط سفارش را دارد؟
+ * نقش بسته‌بند همیشه مسدود است حتی اگر کلید اشتباه روی نقش او فعال باشد.
+ */
+export function canViewOrderBuyPrice(roleState) {
+  if (!roleState || typeof roleState !== 'object') return false;
+  if (isPackerRoleState(roleState)) return false;
+  if (roleState.isAdmin) return true;
+  const perms = Array.isArray(roleState.permissions) ? roleState.permissions : [];
+  return perms.includes('*') || perms.includes('accounting.view') || perms.includes('acc.view');
+}
+
+const SENSITIVE_HISTORY_FIELD_RX = /(موبایل|تلفن|شماره|آدرس|نشانی|کد\s*پستی|پستی|قیمت\s*خرید|خرید|تأمین|بدهی|phone|address|postal|buy)/i;
+
+/**
+ * آیا این ردیف از تاریخچه سفارش برای نقش بسته‌بند حساس است و نباید نمایش داده شود؟
+ */
+export function isSensitiveHistoryFieldForPacker(fieldLabel) {
+  return SENSITIVE_HISTORY_FIELD_RX.test(String(fieldLabel || ''));
+}
+
+/**
+ * ماسک‌کردن شماره موبایل، تلفن ثابت، کد پستی ۱۰ رقمی و برچسب‌های نشانی در متن آزاد (یادداشت/تاریخچه)
+ */
+export function maskSensitiveTextForPacker(rawText) {
+  let s = String(rawText ?? '');
+  if (!s) return '';
+  // تبدیل ارقام فارسی/عربی برای تشخیص دقیق الگوهای حساس
+  const normDigits = (m) => toLatinDigits(m);
+  // پنهان کردن کامل آدرس/نشانی (ممکن است با ویرگول فارسی جدا شده باشد)
+  s = s.replace(/(آدرس|نشانی)\s*[:：\-]?\s*[^\n\r|؛·]+/gi, '$1: ***');
+  // پنهان کردن مقدار کد پستی/موبایل/تلفن تا جداکننده بعدی
+  s = s.replace(/(کد\s*پستی|موبایل|تلفن)\s*[:：\-]?\s*[^\n\r|؛,،·]+/gi, '$1: ***');
+  // موبایل ایران (09xxxxxxxxx, +989xxxxxxxxx, 00989xxxxxxxxx با فاصله یا خط تیره و ارقام فارسی/لاتین)
+  s = s.replace(/(?:\+|00)?[0-9۰-۹٠-٩][\s\-]?[0-9۰-۹٠-٩]{2,3}[\s\-]?[0-9۰-۹٠-٩]{3}[\s\-]?[0-9۰-۹٠-٩]{4,6}/g, (hit) => {
+    const d = normDigits(hit).replace(/\D+/g, '');
+    if (/^(?:989|00989|09)\d{9}$/.test(d) || /^9\d{9}$/.test(d)) return '***';
+    if (/^\d{10}$/.test(d)) return '***'; // کد پستی ۱۰ رقمی
+    if (/^0\d{10}$/.test(d)) return '***'; // تلفن ثابت با کد شهر
+    return hit;
+  });
+  return s;
+}
+
+/**
+ * پاک‌سازی شیء سفارش برای رندر ایمن بر اساس نقش کاربر (بدون تغییر روی شیء اصلی)
+ */
+export function sanitizeOrderForClientRole(order, roleState) {
+  if (!order || typeof order !== 'object') return order;
+  const packer = isPackerRoleState(roleState);
+  const showBuy = canViewOrderBuyPrice(roleState);
+  if (!packer && showBuy) return order;
+
+  const out = { ...order };
+  if (Array.isArray(order.lines)) {
+    out.lines = order.lines.map((ln) => {
+      if (!ln || typeof ln !== 'object') return ln;
+      const copy = { ...ln };
+      if (!showBuy) delete copy.buyPrice;
+      if (packer) {
+        delete copy.supplierId;
+        delete copy.supplier;
+        delete copy.payableStatus;
+        delete copy.dueBarcode;
+        delete copy.dueAt;
+      }
+      return copy;
+    });
+  }
+  if (!packer) {
+    if (out.accounting && typeof out.accounting === 'object') {
+      const accCopy = { ...out.accounting };
+      delete accCopy.buyCost;
+      out.accounting = accCopy;
+    }
+    return out;
+  }
+
+  // قفل سخت نقش بسته‌بند: تلفن، آدرس، کدپستی، قیمت خرید و داده‌های مالی تأمین‌کننده حذف/ماسک می‌شوند
+  out.phone = '***';
+  out.displayPhone = '***';
+  out.address = '***';
+  out.postal_code = '***';
+  out.postalCode = '***';
+  delete out.canonicalPhone;
+  delete out.buyPrice;
+  delete out.accounting;
+  if (out.notes) out.notes = maskSensitiveTextForPacker(out.notes);
+  if (out.manualNote && typeof out.manualNote === 'object') {
+    out.manualNote = { ...out.manualNote, t: maskSensitiveTextForPacker(out.manualNote.t || '') };
+  }
+  if (out.parcel && typeof out.parcel === 'object') {
+    const pCopy = { ...out.parcel };
+    delete pCopy.phone;
+    delete pCopy.address;
+    delete pCopy.postal_code;
+    delete pCopy.postalCode;
+    delete pCopy.postageCost;
+    out.parcel = pCopy;
+  }
+  if (Array.isArray(out.parcels)) {
+    out.parcels = out.parcels.map((p) => {
+      if (!p || typeof p !== 'object') return p;
+      const pCopy = { ...p };
+      delete pCopy.phone;
+      delete pCopy.address;
+      delete pCopy.postal_code;
+      delete pCopy.postalCode;
+      delete pCopy.postageCost;
+      delete pCopy.supplierId;
+      return pCopy;
+    });
+  }
+  if (Array.isArray(out.history)) {
+    out.history = out.history
+      .filter((h) => h && !isSensitiveHistoryFieldForPacker(h.field))
+      .map((h) => ({
+        ...h,
+        from: maskSensitiveTextForPacker(h.from || ''),
+        to: maskSensitiveTextForPacker(h.to || ''),
+      }));
+  }
+  if (Array.isArray(out.returns)) {
+    out.returns = out.returns.map((r) => (r ? { ...r, note: maskSensitiveTextForPacker(r.note || '') } : r));
+  }
+  return out;
+}
+
+/**
+ * فهرست بسته‌های دارای بارکد که هنوز به مشتری اطلاع‌رسانی نشده‌اند (سازگار با سفارش‌های قدیمی و چندبسته‌ای)
+ */
+export function getUnnotifiedParcels(order) {
+  if (!order || order.archived) return [];
+  if (Array.isArray(order.parcels) && order.parcels.length > 0) {
+    return order.parcels.filter((p) => p && cleanText(p.barcode || '', 60) && !p.notified);
+  }
+  const legacyBc = cleanText(order.parcel?.barcode || order.barcode || '', 60);
+  if (!legacyBc || order.barcodeNotified || order.barcodeNotifiedAt) return [];
+  return [
+    {
+      id: `${cleanText(order.id || 'ord', 60)}_prc_1`,
+      barcode: legacyBc,
+      carrierId: cleanText(order.parcel?.carrierId || order.carrierId || 'post', 40) || 'post',
+      date: cleanText(order.parcel?.date || order.date || '', 20),
+      lineIds: deriveOrderLines(order).map((l) => l.lineId),
+      notified: false,
+    },
+  ];
+}
+
+/**
+ * علامت‌زدن اطلاع‌رسانی فقط برای یک بسته مشخص (بدون دوباره پیام دادن به بسته‌های قبلی و بدون نادیده گرفتن بسته‌های بعدی)
+ */
+export function markParcelBarcodeNotified(order, barcode, { actor = 'کاربر', at = Date.now() } = {}) {
+  if (!order || typeof order !== 'object') return { ok: false, allNotified: false };
+  const targetBc = normBarcodeCmp(barcode);
+  if (!targetBc) return { ok: false, allNotified: false };
+  const prevParcels = deriveOrderParcels(order);
+  let matched = false;
+  const nextParcels = prevParcels.map((p) => {
+    if (normBarcodeCmp(p.barcode) === targetBc) {
+      matched = true;
+      return { ...p, notified: true, notifiedAt: at, notifiedBy: cleanText(actor, 60) };
+    }
+    return { ...p };
+  });
+  if (!matched) return { ok: false, allNotified: false };
+  const allNotified = nextParcels.every((p) => Boolean(p.notified));
+  order.parcels = nextParcels;
+  order.barcodeNotified = allNotified;
+  if (allNotified) {
+    order.barcodeNotifiedAt = at;
+    order.barcodeNotifiedBy = cleanText(actor, 60);
+  }
+  order.updatedAt = at;
+  return { ok: true, allNotified, parcels: nextParcels };
+}
+
+/**
+ * ادغام ایمن و هم‌زمان آرایه‌ی بسته‌های یک سفارش بر اساس `id` و `barcode` (آماده برای همگام‌سازی زنده/سرور)
+ * تا اگر دو کاربر هم‌زمان دو بسته‌ی مختلف برای یک سفارش ثبت کنند، هیچ‌کدام گم نشوند.
+ */
+export function mergeOrderParcelsById(localParcels = [], remoteParcels = []) {
+  const byId = new Map();
+  const byBc = new Map();
+  const push = (p) => {
+    if (!p || typeof p !== 'object') return;
+    const bc = normBarcodeCmp(p.barcode);
+    const id = cleanText(p.id || '', 80);
+    if (!bc && !id) return;
+    const existing = (id && byId.get(id)) || (bc && byBc.get(bc)) || null;
+    if (!existing) {
+      const copy = {
+        ...p,
+        lineIds: Array.isArray(p.lineIds) ? [...new Set(p.lineIds.map(String))] : [],
+      };
+      if (id) byId.set(id, copy);
+      if (bc) byBc.set(bc, copy);
+      return;
+    }
+    existing.lineIds = [...new Set([...(existing.lineIds || []), ...(Array.isArray(p.lineIds) ? p.lineIds.map(String) : [])])];
+    if (!existing.notified && p.notified) {
+      existing.notified = true;
+      existing.notifiedAt = p.notifiedAt || existing.notifiedAt;
+      existing.notifiedBy = p.notifiedBy || existing.notifiedBy;
+    }
+    if (!existing.postageCost && p.postageCost) existing.postageCost = p.postageCost;
+    if (!existing.supplierId && p.supplierId) existing.supplierId = p.supplierId;
+    if (!existing.date && p.date) existing.date = p.date;
+  };
+  for (const p of Array.isArray(localParcels) ? localParcels : []) push(p);
+  for (const p of Array.isArray(remoteParcels) ? remoteParcels : []) push(p);
+  return [...new Set([...byId.values(), ...byBc.values()])];
+}
+

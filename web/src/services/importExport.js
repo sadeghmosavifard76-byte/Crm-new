@@ -36,11 +36,22 @@ const ORDER_EXPORT_HEADERS = Object.freeze([
   'محصول', 'رنگ', 'سایز', 'مبلغ (تومان)', 'بیعانه (تومان)',
   'روش پرداخت', 'فروشنده', 'تأمین‌کننده', 'وضعیت ارسال', 'وضعیت کاری',
   'شرکت ارسال', 'کد رهگیری پست', 'تاریخ ارسال', 'تأخیر (روز)', 'برچسب‌ها', 'یادداشت',
+  'محصولات', 'بارکدها',
 ]);
 
 function orderToExportRow(o) {
   const carrierId = resolveOrderCarrierId(o);
   const carrier = getCarrierById(carrierId);
+  const lines = Array.isArray(o.lines) && o.lines.length ? o.lines : [];
+  const productsJoined = lines.length
+    ? lines.map((l) => `${l.name || 'محصول'}${(Number(l.qty) || 1) > 1 ? ` ×${l.qty}` : ''}`).join(' | ')
+    : (o.product || '');
+  const parcels = Array.isArray(o.parcels) && o.parcels.length
+    ? o.parcels.filter((p) => p && p.barcode)
+    : [];
+  const barcodesJoined = parcels.length
+    ? parcels.map((p) => p.barcode).join(' | ')
+    : (o.parcel?.barcode || o.barcode || '');
   return [
     o.oc || o.code || '',
     o.cc || '',
@@ -66,6 +77,8 @@ function orderToExportRow(o) {
     o.delay ?? '',
     Array.isArray(o.tags) ? o.tags.join(' | ') : '',
     o.manualNote?.t || o.notes || '',
+    productsJoined,
+    barcodesJoined,
   ];
 }
 
@@ -209,6 +222,14 @@ export function parseBackupJson(rawText) {
   if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.orders)) {
     throw new Error('ساختار فایل پشتیبان نامعتبر است (آرایه orders یافت نشد).');
   }
+  // سازگاری عقب‌رو با پشتیبان‌های قدیمی (بدون lines/parcels) و حفظ کامل lines/parcels در پشتیبان جدید
+  parsed.orders = parsed.orders.map((o) => {
+    if (!o || typeof o !== 'object') return o;
+    const copy = { ...o };
+    if (o.lines !== undefined && !Array.isArray(o.lines)) delete copy.lines;
+    if (o.parcels !== undefined && !Array.isArray(o.parcels)) delete copy.parcels;
+    return copy;
+  });
   return parsed;
 }
 
@@ -299,20 +320,33 @@ export function parsePostalReceiptText(rawText, orders = []) {
     const rawGuessName = structured ? cols[0] : tokens.length > 1 ? tokens.slice(0, -1).join(' ') : rest;
     const quality = classifyReceiptRow({ name: rawGuessName, city: guessCity, barcode });
 
-    // جستجوی هوشمند بهترین سفارش کاندیدا بر اساس نام تمیزشده و شهر
+    // جستجوی هوشمند رتبه‌بندی‌شده: تطابق بارکد، تلفن استاندارد، نام و شهر + تشخیص ابهام بین چند مشتری مشابه
     const normLine = normalizePersian(`${quality.cleanName || quality.originalName} ${guessCity}`);
-    let bestOrder = null;
-    let bestScore = 0;
+    const phoneInLineMatch = lineWithoutBarcode ? toLatinDigits(lineWithoutBarcode).replace(/[\s\-()]+/g, '').match(/(?:\+?98|0098|0)?9\d{9}/) : null;
+    const normPhoneLine = (raw) => {
+      const d = toLatinDigits(String(raw || '')).replace(/\D+/g, '');
+      if (!d) return '';
+      if (d.startsWith('0098') && d.length >= 13) return `0${d.slice(4)}`;
+      if (d.startsWith('98') && d.length >= 12) return `0${d.slice(2)}`;
+      if (d.length === 10 && d.startsWith('9')) return `0${d}`;
+      return d;
+    };
+    const lineCanonPhone = phoneInLineMatch ? normPhoneLine(phoneInLineMatch[0]) : '';
+    const scored = [];
 
     for (const o of activeOrders) {
-      if (o.barcode === barcode) {
-        bestOrder = o;
-        bestScore = 100;
+      const hasSameBc =
+        o.barcode === barcode ||
+        (Array.isArray(o.parcels) && o.parcels.some((p) => p && p.barcode === barcode));
+      if (hasSameBc) {
+        scored.push({ order: o, score: 120, exactBarcode: true });
         break;
       }
       if (o.barcode && o.status === 'shipped') continue;
 
       let score = 0;
+      const oPhone = normPhoneLine(o.phone);
+      if (lineCanonPhone && oPhone && lineCanonPhone === oPhone) score += 70;
       const oName = normalizePersian(o.customerName);
       const oCity = normalizePersian(o.city);
       const nameParts = oName.split(' ').filter((w) => w.length >= 2);
@@ -320,11 +354,18 @@ export function parsePostalReceiptText(rawText, orders = []) {
         if (normLine.includes(part)) score += 35;
       }
       if (oCity && normLine.includes(oCity)) score += 25;
-      if (score > bestScore) {
-        bestScore = score;
-        bestOrder = o;
-      }
+      if (score >= 35) scored.push({ order: o, score, exactBarcode: false });
     }
+
+    scored.sort((a, b) => b.score - a.score);
+    const best = scored[0] || null;
+    const second = scored[1] || null;
+    const bestOrder = best?.order || null;
+    const bestScore = best?.score || 0;
+    const ambiguous = Boolean(best && !best.exactBarcode && second && second.score >= bestScore - 15 && second.score >= 35);
+    const readReasons = ambiguous
+      ? [...(quality.reasons || []), 'تشابه بین چند سفارش؛ لطفاً مشتری را دستی انتخاب کنید']
+      : quality.reasons;
 
     const check = validateIranPostBarcode(barcode);
     results.push({
@@ -333,13 +374,15 @@ export function parsePostalReceiptText(rawText, orders = []) {
       valid: check.valid,
       originalName: quality.originalName,
       cleanName: quality.cleanName,
-      name: quality.cleanName || quality.originalName || bestOrder?.customerName || 'نامشخص',
-      city: guessCity || bestOrder?.city || '—',
-      readStatus: quality.status,
-      readReasons: quality.reasons,
-      matchedOrderId: bestScore >= 35 ? bestOrder?.id || '' : '',
+      name: quality.cleanName || quality.originalName || (!ambiguous ? bestOrder?.customerName : '') || 'نامشخص',
+      city: guessCity || (!ambiguous ? bestOrder?.city : '') || '—',
+      readStatus: ambiguous ? 'نیازمند بررسی' : quality.status,
+      readReasons,
+      matchedOrderId: !ambiguous && bestScore >= 35 ? bestOrder?.id || '' : '',
+      candidateOrderIds: ambiguous ? scored.slice(0, 5).map((x) => x.order.id) : (bestOrder ? [bestOrder.id] : []),
+      ambiguous,
       confidence: bestScore,
-      approved: quality.status === 'مطمئن' && bestScore >= 60,
+      approved: !ambiguous && quality.status === 'مطمئن' && bestScore >= 60,
       postageRaw: postageInfo.postageRaw,
       postageUnit: postageInfo.postageUnit,
       postageCost: postageInfo.postageCost,

@@ -58,6 +58,16 @@ function restoreUndoSnapshot(ctx, orderId, snap, barcode, prevWs) {
     t.updatedAt = Date.now();
   }, `واگرد اتصال بارکد ${barcode}`);
   if (prevWs) ordersMetaRepo.setOm(orderId, { ws: prevWs });
+  const restoredOrder = ctx.store.getState().orders.find((x) => x.id === orderId) || null;
+  import('../core/accountingEngine.js')
+    .then(({ accRepo }) =>
+      accRepo.revertOrderBarcodeDelivery(orderId, {
+        barcode,
+        order: restoredOrder,
+        actor: ctx.store.getState().settings?.operatorName || 'کاربر',
+      })
+    )
+    .catch(() => {});
 }
 
 /**
@@ -91,7 +101,29 @@ export function commitParcelAttachment(
 
   const dup = checkBarcodeDuplicateForLines(state.orders, orderId, lineIds, barcode, { allowOrderIds });
   if (!dup.ok) {
-    showToast(dup.error, 'bad', 4500);
+    if (dup.duplicateOrderId && typeof ctx.actions?.openOrderDetail === 'function') {
+      openDialog({
+        title: 'بارکد تکراری',
+        html: `
+          <div class="stack gap-sm">
+            <p class="small">${esc(dup.error)}</p>
+            <div class="toolbar justify-end gap-xs">
+              <button type="button" class="btn btn-sm" id="pa-dup-close">بستن</button>
+              <button type="button" class="btn btn-sm btn-primary" id="pa-dup-open">باز کردن سفارش #${formatCodeFa(dup.duplicateOrderCode || '')}</button>
+            </div>
+          </div>
+        `,
+        onMount(dBody, dClose) {
+          dBody.querySelector('#pa-dup-close')?.addEventListener('click', dClose);
+          dBody.querySelector('#pa-dup-open')?.addEventListener('click', () => {
+            dClose();
+            ctx.actions.openOrderDetail(dup.duplicateOrderId);
+          });
+        },
+      });
+    } else {
+      showToast(dup.error, 'bad', 4500);
+    }
     return dup;
   }
 
@@ -145,7 +177,7 @@ export function commitParcelAttachment(
     s.settings.lastCarrierId = resolvedCarrier;
   }, `${res.isFullShip ? 'ارسال کامل' : 'ارسال جزئی'} سفارش #${order.oc || order.code} (${res.parcel.barcode})`);
 
-  ordersMetaRepo.setOm(orderId, { ws: res.isFullShip ? 'sent' : 'transit' });
+  ordersMetaRepo.setOm(orderId, { ws: res.isFullShip ? 'sent' : 'partial' });
   const cMeta = getCarrierById(resolvedCarrier, state.settings?.carriers);
   ordersMetaRepo.recordEdit(
     orderId,
@@ -220,9 +252,22 @@ export function commitDetachParcelOrLine(ctx, { orderId, barcode = '', lineId = 
     }
   }, `جداسازی بارکد از سفارش #${order.oc || order.code}`);
 
-  const nextWs = res.coverage.status === 'shipped' ? 'sent' : res.coverage.status === 'partial' ? 'transit' : 'review';
+  const nextWs = res.coverage.status === 'shipped' ? 'sent' : res.coverage.status === 'partial' ? 'partial' : 'review';
   ordersMetaRepo.setOm(orderId, { ws: nextWs });
   ordersMetaRepo.recordEdit(orderId, actor, `جداسازی بارکد (${res.historyEntry.from}) ← ${res.coverage.label}`);
+  if (barcode) {
+    const updatedOrder = ctx.store.getState().orders.find((x) => x.id === orderId) || null;
+    import('../core/accountingEngine.js')
+      .then(({ accRepo }) =>
+        accRepo.revertOrderBarcodeDelivery(orderId, {
+          barcode,
+          lineIds: lineId ? [lineId] : null,
+          order: updatedOrder,
+          actor,
+        })
+      )
+      .catch(() => {});
+  }
   showToast(`بارکد جدا شد (${res.coverage.label}).`, 'ok');
   if (typeof onDone === 'function') onDone(res);
   return res;

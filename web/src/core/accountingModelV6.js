@@ -742,15 +742,28 @@ export function normalizeOrderFinV6(orderId, fin = {}, order = null) {
     ];
   }
 
-  const hasBarcode = Boolean(order?.parcel?.barcode || order?.barcode);
+  const isOrderCancelled =
+    order?.status === 'cancelled' ||
+    order?.status === 'canceled' ||
+    base.fulfillmentStatus === 'cancelled';
+  const hasBarcode = Boolean(
+    order?.parcel?.barcode ||
+    order?.barcode ||
+    (Array.isArray(order?.parcels) && order.parcels.some((p) => p && p.barcode))
+  );
   const defaultPayableStatus = base.supplierPaid
     ? 'paid'
-    : hasBarcode
-      ? 'due'
-      : 'not_due';
-  const supplierPayableStatus = SUPPLIER_PAYABLE_STATUSES.includes(base.supplierPayableStatus)
-    ? base.supplierPayableStatus
-    : defaultPayableStatus;
+    : isOrderCancelled
+      ? 'not_due'
+      : hasBarcode
+        ? 'due'
+        : 'not_due';
+  const supplierPayableStatus =
+    isOrderCancelled && base.supplierPayableStatus === 'due' && !base.supplierPaid
+      ? 'not_due'
+      : SUPPLIER_PAYABLE_STATUSES.includes(base.supplierPayableStatus)
+        ? base.supplierPayableStatus
+        : defaultPayableStatus;
 
   const supplierDueAt = cleanText(
     base.supplierDueAt || (supplierPayableStatus === 'due' ? order?.parcel?.shippedAt || order?.date || '' : ''),

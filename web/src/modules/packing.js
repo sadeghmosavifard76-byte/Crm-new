@@ -15,7 +15,7 @@
 import { esc, can, sessionStore } from '../core/security.js';
 import { faNumber, formatCodeFa, formatToman, displayJalali, normalizePersian, toJalaliISO } from '../core/jalali.js';
 import { ordersMetaRepo, computeOrderDelayDays } from '../core/ordersEngine.js';
-import { deriveOrderLines, deriveOrderParcels, computeOrderShipmentCoverage, getLineBarcodeMap } from '../core/orderLines.js';
+import { deriveOrderLines, deriveOrderParcels, computeOrderShipmentCoverage, getLineBarcodeMap, maskSensitiveTextForPacker } from '../core/orderLines.js';
 import { crmRepo } from '../core/crmEngine.js';
 import { accRepo } from '../core/accountingEngine.js';
 import { calculateOrderPaymentStatus, renderPaymentStatusPillsHtml } from '../core/paymentStatus.js';
@@ -491,7 +491,8 @@ export function renderPackingView(root, ctx, { skipMetaFetch = false } = {}) {
                           ? null
                           : calculateOrderPaymentStatus(o, crmOmMap[o.id] || {}, accFinMap[o.id] || null, payOptsAlert);
                         const qty = Number(o.qty || o.quantity || 1) || 1;
-                        const shortNote = String(o.manualNote?.t || o.notes || '').trim();
+                        const shortNoteRaw = String(o.manualNote?.t || o.notes || '').trim();
+                        const shortNote = isPacker ? maskSensitiveTextForPacker(shortNoteRaw) : shortNoteRaw;
                         const addrMasked = isPacker || isMaskedField(o.address);
                         const ordLines = deriveOrderLines(o);
                         const cov = computeOrderShipmentCoverage(o);

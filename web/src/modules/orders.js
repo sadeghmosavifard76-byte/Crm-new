@@ -53,6 +53,9 @@ import {
   lineHasProtectedLinks,
   syncOrderFinFromOrderLines,
   computeOrderShipmentCoverage,
+  canViewOrderBuyPrice,
+  getUnnotifiedParcels,
+  markParcelBarcodeNotified,
 } from '../core/orderLines.js';
 import {
   exportOrdersToCsv,
@@ -1284,7 +1287,7 @@ export function openOrderFormModal(ctx, editId = null, { linkOrder = null, prefi
   const existingRaw = editId ? state.orders.find((o) => o.id === editId) : null;
   const existing = existingRaw ? ordersMetaRepo.enrichOrder(existingRaw) : null;
   const roleState = ctx.store.getRoleState?.() || null;
-  const canSeeAccCost = Boolean(roleState?.isAdmin || can(roleState, 'accounting.view') || can(roleState, 'acc.view'));
+  const canSeeAccCost = canViewOrderBuyPrice(roleState);
   const accSnapForm = accRepo.getData() || {};
   const accFin = existing ? accSnapForm.orderFin?.[existing.id] : null;
   const catalogList = Array.isArray(accSnapForm.productCatalog) ? accSnapForm.productCatalog : [];
@@ -3147,7 +3150,7 @@ function saveBarcodeQueue(payload) {
 export function openBarcodeQueueModal(ctx) {
   const getPendingPool = () =>
     getEnrichedOrders(ctx.store.getState()).filter(
-      (o) => !o.archived && Boolean(o.parcel?.barcode || o.barcode) && !o.barcodeNotified && !o.barcodeNotifiedAt
+      (o) => !o.archived && getUnnotifiedParcels(o).length > 0
     );
 
   let pool = getPendingPool();
@@ -3161,8 +3164,9 @@ export function openBarcodeQueueModal(ctx) {
   let sentIds = new Set();
 
   const buildBarcodeText = (o) => {
-    const partialCtx = buildPartialShipmentContext(o);
-    const bc = String(partialCtx.barcode || o.parcel?.barcode || o.barcode || '').trim();
+    const nextPrc = getUnnotifiedParcels(o)[0] || null;
+    const partialCtx = buildPartialShipmentContext(o, nextPrc);
+    const bc = String(nextPrc?.barcode || partialCtx.barcode || o.parcel?.barcode || o.barcode || '').trim();
     const tpl = partialCtx.isPartial ? PARTIAL_SHIPMENT_TEMPLATE_BODY : templateBody;
     return renderTemplate(tpl, {
       ...o,
@@ -3190,13 +3194,19 @@ export function openBarcodeQueueModal(ctx) {
 
   const markBarcodeSent = (order, msgText) => {
     const actor = ctx.store.getState().settings.operatorName || 'کاربر';
+    const nextPrc = getUnnotifiedParcels(order)[0] || null;
+    const sentBc = String(nextPrc?.barcode || order.parcel?.barcode || order.barcode || '').trim();
     ctx.store.update((s) => {
       const target = s.orders.find((x) => x.id === order.id);
       if (target) {
-        target.barcodeNotified = true;
-        target.barcodeNotifiedAt = Date.now();
-        target.barcodeNotifiedBy = actor;
-        target.updatedAt = Date.now();
+        if (sentBc && markParcelBarcodeNotified(target, sentBc, { actor }).ok) {
+          // به‌روزرسانی بسته‌به‌بسته انجام شد
+        } else {
+          target.barcodeNotified = true;
+          target.barcodeNotifiedAt = Date.now();
+          target.barcodeNotifiedBy = actor;
+          target.updatedAt = Date.now();
+        }
       }
       if (!Array.isArray(s.messages)) s.messages = [];
       const dupMsg = s.messages.slice(0, 30).some(

@@ -5796,6 +5796,90 @@ export class AccountingRepository {
   }
 
   /**
+   * واگرد بدهی تأمین‌کننده هنگام «واگرد» یا «جداسازی» بارکد یک بسته.
+   * فقط خطوطی که دقیقاً با همین بارکد `due` شده‌اند (و هنوز `paid` نشده‌اند) به `not_due` برمی‌گردند.
+   */
+  revertOrderBarcodeDelivery(orderId, { barcode = '', lineIds = null, order = null, actor = 'سیستم' } = {}) {
+    const cleanOid = cleanText(orderId || order?.id || '', 80);
+    const cleanBc = cleanText(toLatinDigits(String(barcode || '')).trim(), 80);
+    if (!cleanOid || !cleanBc) return { updated: false };
+    const prev = this.#data.orderFin?.[cleanOid];
+    if (!prev) return { updated: false };
+
+    const baseFin = normalizeOrderFinV6(cleanOid, prev, order);
+    const targetSet = Array.isArray(lineIds) && lineIds.length
+      ? new Set(lineIds.map((id) => cleanText(id, 80)).filter(Boolean))
+      : null;
+
+    let changed = false;
+    const nextLines = (baseFin.lines || []).map((ln) => {
+      const bcMatch = cleanText(toLatinDigits(String(ln.dueBarcode || '')).trim(), 80) === cleanBc;
+      const lineMatch = !targetSet || targetSet.has(ln.lineId);
+      if (!bcMatch || !lineMatch) return ln;
+      if (ln.payableStatus === 'paid') return ln;
+      changed = true;
+      const copy = { ...ln };
+      if (copy.sourcing !== 'warehouse') {
+        copy.payableStatus = 'not_due';
+        if (copy.deliveryState === 'shipped_by_supplier') copy.deliveryState = 'ordered';
+      }
+      delete copy.dueBarcode;
+      delete copy.dueAt;
+      delete copy.dueCarrierId;
+      return copy;
+    });
+
+    if (!changed) return { updated: false, orderFin: prev };
+
+    const before = JSON.parse(JSON.stringify(prev));
+    const supplierLines = nextLines.filter((l) => l.sourcing !== 'warehouse');
+    let derivedPayableStatus = 'not_due';
+    if (supplierLines.length > 0) {
+      const anyDue = supplierLines.some((l) => l.payableStatus === 'due');
+      const allPaid = supplierLines.every((l) => l.payableStatus === 'paid');
+      derivedPayableStatus = prev.supplierPaid || allPaid ? 'paid' : anyDue ? 'due' : 'not_due';
+    }
+    const remainingBcLine = nextLines.find((l) => l.dueBarcode);
+    const allLinesShipped = nextLines.length > 0 && nextLines.every((l) => Boolean(l.dueBarcode));
+    const anyLineShipped = nextLines.some((l) => Boolean(l.dueBarcode));
+    const nextFulfillment = allLinesShipped
+      ? 'shipped'
+      : anyLineShipped
+        ? 'packed'
+        : prev.fulfillmentStatus === 'cancelled'
+          ? 'cancelled'
+          : 'pending';
+
+    const next = normalizeOrderFinV6(
+      cleanOid,
+      {
+        ...prev,
+        lines: nextLines,
+        supplierPayableStatus: derivedPayableStatus,
+        supplierDueAt: derivedPayableStatus === 'due' || derivedPayableStatus === 'paid' ? (prev.supplierDueAt || '') : '',
+        lastDueBarcode: remainingBcLine?.dueBarcode || '',
+        fulfillmentStatus: nextFulfillment,
+        version: (prev.version || 0) + 1,
+        updatedAt: Date.now(),
+        updatedBy: cleanText(actor, 60),
+      },
+      order
+    );
+    this.#data.orderFin[cleanOid] = next;
+    this.#appendAudit({
+      by: actor,
+      action: 'barcode_due_reverted',
+      entity: 'orderFin',
+      entityId: cleanOid,
+      before,
+      after: next,
+    });
+    this.#persist(this.#data);
+    this.#emit();
+    return { updated: true, orderFin: next };
+  }
+
+  /**
    * ثبت مرجوعی به تأمین‌کننده یا کنسلی بعد از تحویل -> اصلاح دقیق بدهی تأمین‌کننده + لاگ ممیزی (گام ۶)
    */
   recordSupplierReturnAfterDelivery(orderId, { lineId = '', returnedQty = null, returnDate = '', reason = '', actor = 'کاربر' } = {}) {

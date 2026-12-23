@@ -56,6 +56,7 @@ export const SHIP_STATUSES = Object.freeze({
 
 export const WORK_STATUSES = Object.freeze({
   review: { key: 'review', label: 'در حال بررسی', tone: 'warn' },
+  partial: { key: 'partial', label: 'ارسال جزئی', tone: 'info' },
   transit: { key: 'transit', label: 'در حال ارسال', tone: 'info' },
   sent: { key: 'sent', label: 'ارسال شده', tone: 'ok' },
   cancelled: { key: 'cancelled', label: 'کنسل شده', tone: 'bad' },
@@ -198,7 +199,9 @@ export function getShipStatus(order) {
 function getDefaultWorkStatus(order, precomputedShipStatus = null) {
   if (!order) return 'review';
   if (order.status === 'cancelled') return 'cancelled';
-  if ((precomputedShipStatus || getShipStatus(order)) === 'shipped') return 'sent';
+  const shipSt = precomputedShipStatus || getShipStatus(order);
+  if (shipSt === 'shipped') return 'sent';
+  if (shipSt === 'partial') return 'partial';
   if (order.status === 'packing') return 'transit';
   return 'review';
 }
@@ -218,6 +221,26 @@ export function computeOrderDelayDays(orderDate, parcelDate) {
   if (!orderDate || !parcelDate) return null;
   const d = daysBetweenJalali(orderDate, parcelDate);
   return Number.isFinite(d) ? d : null;
+}
+
+/**
+ * محاسبه تأخیر سفارش بر اساس پوشش خطوط:
+ * - اگر تمام خطوط ارسال شده‌اند: فاصله تاریخ سفارش تا آخرین تاریخ بسته ارسال‌شده.
+ * - اگر ارسال‌نشده یا ارسال جزئی است: فاصله تاریخ سفارش تا امروز (بر اساس خطوط ارسال‌نشده).
+ */
+export function computeOrderShipmentDelayDays(order, referenceTodayIso = '') {
+  if (!order || !order.date || order.status === 'cancelled') return null;
+  const shipSt = getShipStatus(order);
+  if (shipSt === 'shipped') {
+    const parcels = Array.isArray(order.parcels) ? order.parcels.filter((p) => p && p.barcode && p.date) : [];
+    if (parcels.length > 0) {
+      const latestDate = parcels.map((p) => String(p.date)).sort().at(-1);
+      return computeOrderDelayDays(order.date, latestDate);
+    }
+    return computeOrderDelayDays(order.date, order.parcel?.date || order.shipDate || '');
+  }
+  const todayRef = referenceTodayIso || toJalaliISO();
+  return computeOrderDelayDays(order.date, todayRef);
 }
 
 /**
