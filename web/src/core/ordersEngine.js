@@ -48,6 +48,7 @@ export const DEAD_LEGACY_ORDER_LS_KEYS = Object.freeze([
 
 export const SHIP_STATUSES = Object.freeze({
   shipped: { key: 'shipped', label: 'ارسال‌شده', tone: 'ok' },
+  partial: { key: 'partial', label: 'ارسال جزئی', tone: 'info' },
   suspicious: { key: 'suspicious', label: 'مشکوک', tone: 'gold' },
   unshipped: { key: 'unshipped', label: 'ارسال‌نشده', tone: 'warn' },
   hist: { key: 'hist', label: 'سابقه فروش', tone: 'muted' },
@@ -176,6 +177,15 @@ export function parseSuppliersList(raw, fallbackSingle = '') {
 
 export function getShipStatus(order) {
   if (!order) return 'unshipped';
+  if (Array.isArray(order.parcels) && order.parcels.length > 0 && Array.isArray(order.lines) && order.lines.length > 0) {
+    const covered = new Set();
+    for (const p of order.parcels) {
+      if (!p || !p.barcode) continue;
+      for (const lid of Array.isArray(p.lineIds) ? p.lineIds : []) covered.add(String(lid));
+    }
+    if (!covered.size) return 'unshipped';
+    return order.lines.every((ln) => covered.has(String(ln?.lineId || ''))) ? 'shipped' : 'partial';
+  }
   if (order.shipStatus && SHIP_STATUSES[order.shipStatus]) return order.shipStatus;
   if (order.status === 'hist') return 'hist';
   if (order.status === 'suspicious') return 'suspicious';

@@ -597,7 +597,7 @@ export function renderReceivablesTab(container, shared) {
           ? fin.installments.find((x) => x && x.status !== 'paid')
           : null;
         const isInst = Boolean(openInst);
-        import('./delegationModal.js')
+        import('../delegationModal.js')
           .then((m) =>
             m.openDelegateModal({
               store: ctx.store,

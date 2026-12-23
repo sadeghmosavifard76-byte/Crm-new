@@ -2839,6 +2839,13 @@ async function handleApi(req, res, pathname) {
       recordLoginFail(ip, email);
       const backoffMs = rateLimits.getLoginBackoffMs(ip, email);
       auditLog.append({ event: 'login_fail', target: email, status: 'invalid_credentials', ip, backoffMs });
+      if (backoffMs >= 4000) {
+        supervisor.triggerUrgentSecurityAlert({
+          event: 'login_fail_burst',
+          title: 'تلاش‌های ناموفق پی‌درپی برای ورود',
+          detail: `تلاش ناموفق ورود برای ${email || 'حساب ناشناس'} (آی‌پی: ${ip || '—'})`,
+        }).catch(() => {});
+      }
       if (backoffMs > 0 && process.env.DISABLE_LOGIN_BACKOFF !== '1') {
         await new Promise((resolve) => setTimeout(resolve, backoffMs));
       }
@@ -3013,7 +3020,23 @@ async function handleApi(req, res, pathname) {
         peer: body.peer,
         user,
       });
-      if (!saved.ok) return sendJson(req, res, saved.status || 400, { error: saved.error });
+      if (!saved.ok) {
+        const approxSize = Math.floor(((String(body?.dataBase64 || '').length) * 3) / 4);
+        supervisor.recordMediaEvent({
+          kind: String(body?.kind || (/\.(mp3|ogg|oga|webm|m4a|wav)$/i.test(String(body?.fileName || '')) ? 'voice' : /\.(jpe?g|png|webp)$/i.test(String(body?.fileName || '')) ? 'image' : 'file')),
+          size: approxSize,
+          durationSec: Number(body?.durationSec) || 0,
+          ok: false,
+          error: saved.error || 'upload_rejected',
+        });
+        return sendJson(req, res, saved.status || 400, { error: saved.error });
+      }
+      supervisor.recordMediaEvent({
+        kind: saved.attachment.kind,
+        size: saved.attachment.size,
+        durationSec: Number(body?.durationSec) || 0,
+        ok: true,
+      });
       auditLog.append({
         event: 'chat_attachment_upload',
         actor: user.email,
@@ -3544,7 +3567,16 @@ async function handleApi(req, res, pathname) {
     const user = authenticate(req);
     if (!user) return sendJson(req, res, 401, { error: 'ابتدا وارد شوید.' });
     const body = await readJsonBody(req, 32768);
-    return sendJson(req, res, 200, { ok: true, accepted: supervisor.recordClientEvents(body?.events, user.role) });
+    const accepted = supervisor.recordClientEvents(body?.events, user.role);
+    if (Array.isArray(body?.mediaEvents)) {
+      for (const mv of body.mediaEvents.slice(0, 20)) {
+        supervisor.recordMediaEvent(mv);
+      }
+    }
+    if (body?.sync && typeof body.sync === 'object') {
+      supervisor.recordSyncEvent(body.sync);
+    }
+    return sendJson(req, res, 200, { ok: true, accepted });
   }
 
   if ((pathname === '/api/v1/analytics/staff-report' || pathname === '/api/v1/analytics/staff-report/csv') && req.method === 'GET') {
@@ -4572,6 +4604,7 @@ async function handleApi(req, res, pathname) {
     } catch (err) {
       const msg = cleanStr(err?.message, 220) || 'خطا در دریافت داده از Supabase';
       const status = msg.includes('نام جدول غیرمجاز') ? 400 : 502;
+      if (status >= 500) supervisor.recordSupabaseError({ op: 'extract_customers', status, error: msg });
       return sendJson(req, res, status, { error: msg });
     }
 
@@ -5372,7 +5405,7 @@ server.listen(PORT, HOST, () => {
   if (typeof cleanupTimer.unref === 'function') cleanupTimer.unref();
 
   supervisor.start();
-  createBaleOwnerBot({ supervisor }).start();
+  createBaleOwnerBot({ supervisor, baleLinks }).start();
   console.log(`Emperor Panel Server listening on http://${HOST}:${PORT}`);
   console.log(`Serving web from: ${WEB_ROOT}`);
   console.log(`Data volume path: ${DATA_DIR}`);

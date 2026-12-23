@@ -1012,6 +1012,8 @@ function renderProfileIntoDialog(dialog, canonPhone, ctx) {
         customerCode: String(p.code || ''),
         customerName: p.hasRealName ? p.name : '',
         city: p.city || '',
+        address: p.address || '',
+        postal_code: p.postal_code || '',
         color: topColor || '',
         size: topSize || '',
       },

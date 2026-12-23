@@ -8,11 +8,21 @@ const AREA_META = Object.freeze({
   orders: { label: 'سفارش‌ها', route: 'orders' },
   customers: { label: 'مشتریان', route: 'customers' },
   crm: { label: 'CRM', route: 'crm' },
+  chat: { label: 'چت و پشتیبانی', route: 'chat' },
   products: { label: 'محصولات', route: 'products' },
   staff: { label: 'همکاران', route: 'analytics' },
   security: { label: 'امنیت', route: 'tools' },
   server: { label: 'سرور', route: 'data' },
   buttons: { label: 'دکمه‌ها و مسیرها', route: '' },
+});
+
+export const INBOX_CATEGORY_META = Object.freeze({
+  urgent: 'فوری',
+  order: 'سفارش',
+  finance: 'مالی',
+  chat: 'چت و پشتیبانی',
+  system: 'سیستم و ناظر',
+  team: 'تیم',
 });
 
 const SEV_META = Object.freeze({
@@ -43,7 +53,9 @@ const THRESHOLD_LABELS = Object.freeze({
   packingOrderDays: 'ماندن در بسته‌بندی (روز)',
   backupMaxHours: 'حداکثر سن پشتیبان (ساعت)',
   route5xxPct: 'آستانه خطای سرور (٪)',
+  routeP95Ms: 'آستانه کندی مسیر p95 (میلی‌ثانیه)',
   buttonErrPct: 'آستانه خطای کلید (٪)',
+  syncPendingWarn: 'آستانه انباشت صف همگام‌سازی',
 });
 
 const asObj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
@@ -131,10 +143,12 @@ export function parseFindingSummary(raw) {
   return {
     id: asStr(f.id),
     area: asStr(f.area, 'server'),
+    category: INBOX_CATEGORY_META[f.category] ? f.category : 'system',
     code: asStr(f.code),
     severity: sev,
     title: asStr(f.title, 'یافته'),
     detail: asStr(f.detail),
+    cause: asStr(f.cause),
     suggestion: asStr(f.suggestion),
     count: asNum(f.count),
     staff: asStr(f.staff),
@@ -188,13 +202,16 @@ export function parseInbox(raw) {
   const o = asObj(raw);
   return {
     unread: asNum(o.unread),
+    unreadByCategory: asObj(o.unreadByCategory),
     items: asArr(o.items).map((x) => {
       const it = asObj(x);
       return {
         id: asStr(it.id),
         at: asNum(it.at),
         read: Boolean(it.read),
+        count: Math.max(1, asNum(it.count, 1)),
         kind: asStr(it.kind, 'alert'),
+        category: INBOX_CATEGORY_META[it.category] ? it.category : 'system',
         severity: SEV_META[it.severity] ? it.severity : 'info',
         title: asStr(it.title, 'اعلان'),
         body: asStr(it.body),
@@ -231,7 +248,9 @@ export function parseSettings(raw) {
       packingOrderDays: asNum(th.packingOrderDays, 4),
       backupMaxHours: asNum(th.backupMaxHours, 48),
       route5xxPct: asNum(th.route5xxPct, 5),
+      routeP95Ms: asNum(th.routeP95Ms, 3000),
       buttonErrPct: asNum(th.buttonErrPct, 20),
+      syncPendingWarn: asNum(th.syncPendingWarn, 25),
     },
   };
 }
@@ -412,15 +431,21 @@ export async function mountAiSupervisorSection({ container, ctx, onBadgeUpdate, 
   let filterArea = '';
   let filterSev = '';
   let grants = [];
-  let inbox = { unread: 0, items: [] };
+  let inbox = { unread: 0, unreadByCategory: {}, items: [] };
+  let inboxCat = '';
+  let inboxUnreadOnly = false;
   let settings = null;
   let secrets = null;
   let historyRuns = [];
-  let usage = { routes: [], buttons: [] };
+  let usage = { routes: [], buttons: [], media: {}, sync: {}, supabase: {} };
   let loading = false;
   let advLoaded = false;
   let advOpen = false;
   let statusMsg = '';
+  let askQ = '';
+  let askBusy = false;
+  let askReply = null;
+  let askErr = '';
 
   const store = ctx.store;
   const syncBadge = (ov) => {
@@ -444,9 +469,12 @@ export async function mountAiSupervisorSection({ container, ctx, onBadgeUpdate, 
   }
 
   async function loadGrantsAndInbox() {
+    const qs = new URLSearchParams({ limit: '50' });
+    if (inboxCat) qs.set('category', inboxCat);
+    if (inboxUnreadOnly) qs.set('unread', '1');
     const [gRaw, iRaw] = await Promise.all([
       supFetch(store, '/grants'),
-      supFetch(store, '/inbox?limit=50'),
+      supFetch(store, `/inbox?${qs.toString()}`),
     ]);
     grants = parseGrants(gRaw);
     inbox = parseInbox(iRaw);
@@ -473,6 +501,9 @@ export async function mountAiSupervisorSection({ container, ctx, onBadgeUpdate, 
     usage = {
       routes: asArr(uRaw.routes).map(asObj),
       buttons: asArr(uRaw.buttons).map(asObj),
+      media: asObj(uRaw.media),
+      sync: asObj(uRaw.sync),
+      supabase: asObj(uRaw.supabase),
     };
     advLoaded = true;
   }
@@ -551,6 +582,18 @@ export async function mountAiSupervisorSection({ container, ctx, onBadgeUpdate, 
           ? `<details class="aisup-sub-acc"><summary>سؤال‌ها (${faNumber(nar.questions.length)})</summary><ul>${nar.questions.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></details>`
           : ''
       }
+      <div class="aisup-section">
+        <div class="aisup-sec-head">
+          <strong>🤖 پرسش از دستیار هوشمند (فقط‌خواندنی)</strong>
+          <span class="pill pill-muted">${esc((AI_DATA_LEVEL_OPTS.find(([k]) => k === (overview.settings?.aiDataLevel || 'full')) || AI_DATA_LEVEL_OPTS[0])[1])}</span>
+        </div>
+        <form id="aisup-ask-form" class="aisup-secret-row">
+          <input class="input" type="text" id="aisup-ask-in" autocomplete="off" placeholder="مثلاً: سفارش‌های مانده در بسته‌بندی کدام‌ها هستند؟" value="${esc(askQ)}" />
+          <button type="submit" class="btn btn-primary btn-sm" ${askBusy ? 'disabled' : ''}>${askBusy ? 'در حال پاسخ…' : 'بپرس'}</button>
+        </form>
+        ${askErr ? `<p class="small aisup-warn-text">${esc(askErr)}</p>` : ''}
+        ${askReply ? `<div class="aisup-summary"><p>${esc(askReply.answer)}</p><small class="muted">داده‌های استفاده‌شده: ${esc((askReply.dataTypes || []).join('، '))} · سطح: ${esc(askReply.aiDataLevel || 'full')}</small></div>` : ''}
+      </div>
     `;
   }
 
@@ -574,11 +617,13 @@ export async function mountAiSupervisorSection({ container, ctx, onBadgeUpdate, 
                   <article class="aisup-card ${sm.cls}">
                     <div class="aisup-card-head">
                       <span class="aisup-sev-tag ${sm.cls}">${esc(sm.label)}</span>
+                      <span class="pill pill-muted">${esc(INBOX_CATEGORY_META[f.category] || am.label)}</span>
                       <strong>${esc(f.title)}</strong>
                       ${f.count ? `<span class="aisup-cnt">${faNumber(f.count)}</span>` : ''}
                     </div>
                     <p class="small">${esc(f.detail)}</p>
-                    ${f.suggestion ? `<p class="small muted">پیشنهاد: ${esc(f.suggestion)}</p>` : ''}
+                    ${f.cause ? `<p class="small muted">علت احتمالی: ${esc(f.cause)}</p>` : ''}
+                    ${f.suggestion ? `<p class="small muted">پیشنهاد رفع: ${esc(f.suggestion)}</p>` : ''}
                     <div class="aisup-card-acts">
                       <button type="button" class="btn btn-secondary btn-sm" data-aisup-detail="${esc(f.id)}">${isExp ? 'بستن موارد' : 'نمایش موارد'}</button>
                       ${am.route ? `<button type="button" class="btn btn-secondary btn-sm" data-aisup-goto="${esc(am.route)}">برو به ${esc(am.label)}</button>` : ''}
@@ -623,15 +668,27 @@ export async function mountAiSupervisorSection({ container, ctx, onBadgeUpdate, 
           <strong>صندوق اعلان‌ها</strong>
           <button type="button" class="btn btn-secondary btn-sm" id="aisup-read-all" ${inbox.unread ? '' : 'disabled'}>علامت همه خوانده</button>
         </div>
+        <div class="aisup-filters">
+          <button type="button" class="chip ${!inboxCat ? 'active' : ''}" data-aisup-icat="">همه</button>
+          ${Object.entries(INBOX_CATEGORY_META).map(([k, lbl]) => {
+            const cnt = asNum(inbox.unreadByCategory?.[k]);
+            return `<button type="button" class="chip ${inboxCat === k ? 'active' : ''}" data-aisup-icat="${esc(k)}">${esc(lbl)}${cnt ? ` (${faNumber(cnt)})` : ''}</button>`;
+          }).join('')}
+          <label class="aisup-check"><input type="checkbox" id="aisup-i-unread" ${inboxUnreadOnly ? 'checked' : ''} /><span>فقط نخوانده</span></label>
+        </div>
         ${
           !inbox.items.length
-            ? `<p class="small muted">اعلانی ثبت نشده است.</p>`
+            ? `<p class="small muted">اعلانی با این فیلتر ثبت نشده است.</p>`
             : inbox.items
                 .map(
                   (it) => `<div class="aisup-inbox-row ${it.read ? '' : 'is-unread'}">
                     <span class="aisup-dot ${SEV_META[it.severity]?.cls || 'is-info'}" aria-hidden="true"></span>
                     <div class="aisup-inbox-copy">
-                      <strong>${esc(it.title)}</strong>
+                      <div class="aisup-card-head">
+                        <span class="pill pill-muted">${esc(INBOX_CATEGORY_META[it.category] || 'سیستم و ناظر')}</span>
+                        <strong>${esc(it.title)}</strong>
+                        ${it.count > 1 ? `<span class="aisup-cnt">×${faNumber(it.count)}</span>` : ''}
+                      </div>
                       <p class="small muted">${esc(it.body)}</p>
                       <small class="muted">${esc(formatEpochJalali(it.at))}</small>
                     </div>
@@ -770,8 +827,14 @@ export async function mountAiSupervisorSection({ container, ctx, onBadgeUpdate, 
                 .join('')}</div>
               <div class="small muted">پراستفاده‌ترین کلیدها:</div>
               <div class="aisup-usage-list">${usage.buttons.slice(0, 10).map((b) => `<div class="aisup-usage-row"><span>${esc(b.view)} ← ${esc(b.action)}</span><small>${faNumber(asNum(b.n))} بار · ${faNumber(asNum(b.err))} خطا</small></div>`).join('') || '<p class="small muted">داده‌ای نیست.</p>'}</div>
-              <div class="small muted">مسیرهای سرور:</div>
-              <div class="aisup-usage-list">${usage.routes.slice(0, 10).map((r) => `<div class="aisup-usage-row"><span>${esc(r.route)}</span><small>${faNumber(asNum(r.n))} · ${faNumber(asNum(r.avgMs))}ms</small></div>`).join('') || '<p class="small muted">داده‌ای نیست.</p>'}</div>
+              <div class="small muted">مسیرهای سرور (میانگین و p95):</div>
+              <div class="aisup-usage-list">${usage.routes.slice(0, 10).map((r) => `<div class="aisup-usage-row"><span>${esc(r.route)}</span><small>${faNumber(asNum(r.n))} · میانگین ${faNumber(asNum(r.avgMs))}ms · p95 ${faNumber(asNum(r.p95Ms))}ms</small></div>`).join('') || '<p class="small muted">داده‌ای نیست.</p>'}</div>
+              <div class="small muted">رسانه، صف همگام‌سازی و Supabase:</div>
+              <div class="aisup-usage-list">
+                <div class="aisup-usage-row"><span>پیوست‌های چت (عکس/ویس/فایل)</span><small>${faNumber(asNum(usage.media?.total))} ارسال · ${faNumber(asNum(usage.media?.fail))} ناموفق</small></div>
+                <div class="aisup-usage-row"><span>صف همگام‌سازی</span><small>${faNumber(asNum(usage.sync?.lastPending))} منتظر · ${faNumber(asNum(usage.sync?.errCount))} خطا</small></div>
+                <div class="aisup-usage-row"><span>Supabase</span><small>${faNumber(asNum(usage.supabase?.errCount))} خطا</small></div>
+              </div>
             `
         }
       </details>
@@ -809,6 +872,26 @@ export async function mountAiSupervisorSection({ container, ctx, onBadgeUpdate, 
         showToast(err?.message || 'بررسی ناموفق بود.', 'warn');
       }
       render();
+    });
+
+    container.querySelector('#aisup-ask-form')?.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const q = String(container.querySelector('#aisup-ask-in')?.value || '').trim();
+      if (!q || askBusy) return;
+      askQ = q;
+      askBusy = true;
+      askErr = '';
+      render();
+      try {
+        const res = await supFetch(store, '/ask', { method: 'POST', body: { question: q } });
+        askReply = { answer: asStr(res.answer), dataTypes: asArr(res.dataTypes).map((x) => asStr(x)), aiDataLevel: asStr(res.aiDataLevel) };
+      } catch (err) {
+        askErr = err?.message || 'پاسخ دستیار ناموفق بود.';
+        askReply = null;
+      } finally {
+        askBusy = false;
+        render();
+      }
     });
 
     container.querySelectorAll('[data-aisup-open-finding]').forEach((btn) => {
@@ -890,10 +973,22 @@ export async function mountAiSupervisorSection({ container, ctx, onBadgeUpdate, 
       });
     });
 
+    container.querySelectorAll('[data-aisup-icat]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        inboxCat = btn.dataset.aisupIcat || '';
+        refreshCurrentTab();
+      });
+    });
+    container.querySelector('#aisup-i-unread')?.addEventListener('change', (ev) => {
+      inboxUnreadOnly = Boolean(ev.currentTarget?.checked);
+      refreshCurrentTab();
+    });
+
     container.querySelector('#aisup-read-all')?.addEventListener('click', async () => {
       try {
         await supFetch(store, '/inbox/read', { method: 'POST', body: { all: true } });
         inbox.unread = 0;
+        inbox.unreadByCategory = {};
         inbox.items = inbox.items.map((x) => ({ ...x, read: true }));
         syncBadge({ unread: 0, counts: overview?.counts || { bad: 0 } });
         render();

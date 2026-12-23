@@ -249,104 +249,17 @@ function refreshWorkflowMetaIfNeeded(root, ctx) {
 }
 
 function openAssignScannedBarcodeModal(ctx, scannedCode, candidates) {
-  const customCarriers = ctx.store.getState()?.settings?.carriers || [];
   const defaultCarrier = guessCarrierByCode(scannedCode) || ctx.store.getState()?.settings?.lastCarrierId || 'post';
-  openDialog({
-    title: `📷 ثبت بارکد اسکن‌شده (${scannedCode})`,
-    html: `
-      <div class="stack">
-        <p class="small muted">بارکد <strong class="mono ltr">${esc(scannedCode)}</strong> در سفارش‌های فعلی پیدا نشد. شرکت ارسال را مشخص کرده و روی یکی از سفارش‌های صف بسته‌بندی بزنید:</p>
-        <div class="field">
-          <label for="pk-assign-carrier">شرکت ارسال</label>
-          <select class="select" id="pk-assign-carrier">
-            ${buildCarrierOptionsHtml(defaultCarrier, customCarriers)}
-          </select>
-        </div>
-        <div class="scroll-y-md stack">
-          ${
-            candidates.length
-              ? candidates
-                  .slice(0, 30)
-                  .map(
-                    (o) => `
-                <div class="order-card">
-                  <div class="order-card-top">
-                    <div>
-                      <strong>#${formatCodeFa(o.oc || o.code)} · ${esc(o.product)}</strong>
-                      <div class="small muted">${esc(o.city || '—')} · ${displayJalali(o.date)}</div>
-                    </div>
-                    <button type="button" class="btn btn-sm btn-primary" data-assign-ord="${esc(o.id)}">✓ ثبت روی این سفارش</button>
-                  </div>
-                </div>`
-                  )
-                  .join('')
-              : '<p class="muted small">سفارش ارسال‌نشده‌ای در صف نیست.</p>'
-          }
-        </div>
-      </div>
-    `,
-    onMount(body, close) {
-      body.querySelectorAll('[data-assign-ord]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const id = btn.dataset.assignOrd;
-          const today = toJalaliISO();
-          const actor = ctx.store.getState().settings.operatorName || 'کاربر';
-          const carrierId = body.querySelector('#pk-assign-carrier')?.value || defaultCarrier || 'post';
-          ctx.store.update((s) => {
-            const target = s.orders.find((x) => x.id === id);
-            if (!target) return;
-            const prevBc = target.parcel?.barcode || target.barcode || '—';
-            target.barcode = scannedCode;
-            target.carrierId = carrierId;
-            target.status = 'shipped';
-            target.shipStatus = 'shipped';
-            target.delay = computeOrderDelayDays(target.date, today);
-            target.match_reason = 'اسکن دوربین در بسته‌بندی';
-            target.parcel = {
-              receiver: target.customerName,
-              city: target.city || '',
-              date: today,
-              barcode: scannedCode,
-              carrierId,
-            };
-            if (!Array.isArray(target.history)) target.history = [];
-            target.history.unshift({
-              at: Date.now(),
-              date: today,
-              by: actor,
-              field: 'بارکد (اسکن بسته‌بندی)',
-              from: prevBc,
-              to: scannedCode,
-            });
-            target.updatedAt = Date.now();
-            if (!s.parcels.some((p) => p.barcode === scannedCode)) {
-              s.parcels.unshift({
-                id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-                date: today,
-                name: target.customerName,
-                city: target.city || '',
-                barcode: scannedCode,
-                carrierId,
-                orderId: target.id,
-                source: 'packing-scan',
-              });
-            }
-            if (!s.settings) s.settings = {};
-            s.settings.lastCarrierId = carrierId;
-          }, `ثبت بارکد اسکن‌شده (${scannedCode}) در بسته‌بندی`);
-          ordersMetaRepo.setOm(id, { ws: 'sent' });
-          const assignedOrd = ctx.store.getState().orders.find((x) => x.id === id);
-          if (assignedOrd) {
-            import('../core/accountingEngine.js')
-              .then(({ accRepo }) => accRepo.registerOrderBarcodeDelivery(assignedOrd.id, { barcode: scannedCode, shippedDate: today, order: assignedOrd, actor }))
-              .catch(() => {});
-          }
-          close();
-          showToast('بارکد اسکن‌شده روی سفارش ثبت و وضعیت «ارسال‌شده» شد ✔', 'ok');
-        });
+  import('./parcelAssignModal.js')
+    .then(({ openAssignBarcodeToLinesModal }) => {
+      openAssignBarcodeToLinesModal(ctx, {
+        barcode: scannedCode,
+        carrierId: defaultCarrier,
+        candidates,
+        source: 'packing-scan',
       });
-    },
-  });
+    })
+    .catch(() => showToast('خطا در باز کردن فرم اتصال بارکد.', 'bad'));
 }
 
 export function renderPackingView(root, ctx, { skipMetaFetch = false } = {}) {

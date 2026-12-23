@@ -27,7 +27,7 @@ import {
   sanitizeDelegatedRecordForAssignee,
   normalizeIdentityToken,
 } from './delegationSecurity.js';
-import { toLatinDigits, faNumber, faOrderCode, toJalaliISO, normalizePersian, jalaliToGregorian } from './jalali.js';
+import { toLatinDigits, faNumber, faOrderCode, formatToman, toJalaliISO, normalizePersian, jalaliToGregorian } from './jalali.js';
 import { crmRepo, orderAmountToman, detectPaymentMethod, normalizeSupplierName, daysBetweenJalali, toCanonicalPhone, formatDisplayPhone, detectColorAndSize } from './crmEngine.js';
 import { calculateOrderPaymentStatus } from './paymentStatus.js';
 import { Reconcile } from './platformReconcile.js';
@@ -262,8 +262,9 @@ export const Money = Object.freeze({
   /** تبدیل ورودی کاربر (ارقام فارسی/عربی + جداکننده هزارگان) به عدد صحیح تومان */
   parseToman(raw, { allowNegative = false, max = MAX_SAFE_TOMAN } = {}) {
     if (raw === '' || raw === null || raw === undefined) return { ok: true, value: 0 };
-    const latin = toLatinDigits(String(raw)).replace(/[,٬،\s_]/g, '').trim();
+    let latin = toLatinDigits(String(raw)).replace(/[,٬،/\s_]/g, '').trim();
     if (!latin) return { ok: true, value: 0 };
+    if (/^-?\d{1,3}(\.\d{3})+$/.test(latin)) latin = latin.replace(/\./g, '');
     if (!/^-?\d+(\.\d+)?$/.test(latin)) {
       return { ok: false, error: 'مبلغ باید یک عدد معتبر باشد.' };
     }
@@ -280,10 +281,16 @@ export const Money = Object.freeze({
     return { ok: true, value: num };
   },
 
-  /** تبدیل درصد (مثلاً 2.5) به بیس‌پوینت عدد صحیح (250) */
+  /** تبدیل درصد (مثلاً 2.5، 2,5 یا ۲٫۵) به بیس‌پوینت عدد صحیح (250) */
   pctToBp(rawPct) {
-    const latin = toLatinDigits(String(rawPct ?? '0')).replace(/[,٬،%\s]/g, '').trim();
+    const latin = toLatinDigits(String(rawPct ?? '0'))
+      .replace(/[%\s]/g, '')
+      .replace(/[٫,،٬]/g, '.')
+      .trim();
     if (!latin) return { ok: true, value: 0 };
+    if (!/^\d+(\.\d+)?$/.test(latin)) {
+      return { ok: false, error: 'درصد باید بین ۰ تا ۱۰۰ باشد.' };
+    }
     const num = Number(latin);
     if (!Number.isFinite(num) || num < 0 || num > 100) {
       return { ok: false, error: 'درصد باید بین ۰ تا ۱۰۰ باشد.' };
@@ -3446,7 +3453,7 @@ export const Reports = Object.freeze({
     if (costHeavyCustomers.length > 0) {
       insights.push(`هشدار هزینه مشتری: برای ${faNumber(costHeavyCustomers.length)} مشتری (مثل ${costHeavyCustomers[0].name}) هزینه ما از سود سفارش‌هایش بیشتر شده است.`);
     }
-    if (summary.minMarginBp && summary.marginBp < accData.settings.minMarginBp && summary.netSales > 0) {
+    if (accData?.settings?.minMarginBp && summary.marginBp < accData.settings.minMarginBp && summary.netSales > 0) {
       insights.push(`حاشیه سود نهایی (${Money.formatPctFromBp(summary.marginBp)}) کمتر از حداقل هدف تعیین‌شده (${Money.formatPctFromBp(accData.settings.minMarginBp)}) است.`);
     }
 
@@ -7934,6 +7941,7 @@ export function clearAccountingCache() {
   ACC_BUNDLE_CACHE = createEmptyAccCache();
   ACC_CACHE_HITS = 0;
   ACC_CACHE_MISSES = 0;
+  Calc.clearCommissionCache();
 }
 
 function setBoundedMap(map, key, val, limit = 24) {
@@ -8195,7 +8203,7 @@ export function getCachedAccountingBundle({
 
   const commCfg = accData?.settings?.commission || {};
   const commCfgKey = `${accData?.settings?.commissionOn || 'sales'}|${commCfg.defaultBp ?? 500}|${commCfg.floor ?? 0}|${commCfg.cap ?? 0}|${Object.keys(commCfg.bySeller || {}).sort().map((k) => `${k}:${commCfg.bySeller[k]}`).join(',')}`;
-  const commCacheKey = `${base.key}|${filterKey}|${summary?.startIso || ''}|${summary?.endIso || ''}|${commCfgKey}`;
+  const commCacheKey = `${base.baseKey}|${filterKey}|${summary?.startIso || ''}|${summary?.endIso || ''}|${commCfgKey}`;
 
   let summaryExtras = null;
   let profitBreakdown = null;

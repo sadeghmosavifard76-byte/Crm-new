@@ -82,6 +82,7 @@ export const CASH_TXN_SOURCE_TYPES = Object.freeze([
   'transfer',
   'cheque',
   'manual',
+  'installment',
   'discount_refund',
 ]);
 
@@ -700,6 +701,22 @@ export function normalizeOrderFinV6(orderId, fin = {}, order = null) {
       deliveryState: DELIVERY_STATES.includes(ln?.deliveryState) ? ln.deliveryState : undefined,
       returnedQty: Math.max(0, Math.trunc(Number(ln?.returnedQty || 0))),
     }));
+  } else if (Array.isArray(order?.lines) && order.lines.length > 0) {
+    lines = order.lines.map((ln, idx) => {
+      const supStr = cleanText(ln?.supplier || '', 60);
+      const isWh = ln?.sourcing === 'warehouse' || /^\s*انبار\s*(خودمان|ما|فروشگاه)\s*$/.test(supStr);
+      const srcMode = isWh ? 'warehouse' : 'supplier';
+      return {
+        lineId: cleanText(ln?.lineId || `${orderId}_ln_${idx + 1}`, 80),
+        name: cleanText(ln?.name || order?.product || 'کالای سفارش', 120),
+        qty: Math.max(1, Math.trunc(Number(ln?.qty) || 1)),
+        sourcing: srcMode,
+        supplierId: srcMode === 'warehouse' ? null : (cleanText(ln?.supplierId || supplierId || '', 60) || null),
+        warehouseItemId: null,
+        buyPrice: Math.max(0, Math.round(Number(ln?.buyPrice ?? 0))),
+        returnedQty: 0,
+      };
+    });
   } else {
     const defaultSourcing = SOURCING_MODES.includes(base.sourcing)
       ? base.sourcing

@@ -64,7 +64,7 @@ let delivSettleFilter = 'all';
 let dispStatusFilter = 'all';
 
 export function renderSuppliersTab(container, shared) {
-  const { state, accData, omMap, role, actor, masked, viewMode = 'r', supplierLedgers = null } = shared;
+  const { ctx, state, accData, omMap, role, actor, masked, viewMode = 'r', supplierLedgers = null } = shared;
   const rawSuppliers = supplierLedgers || Reports.computeSupplierLedgers(state.orders, accData, omMap);
   const suppliers = [...rawSuppliers].sort((a, b) => {
     if (supSortMode === 'buy_desc') return (b.totalOrdered || b.totalPurchases || 0) - (a.totalOrdered || a.totalPurchases || 0);
@@ -776,7 +776,7 @@ export function renderSuppliersTab(container, shared) {
       const disp = allDispatches.find((x) => x.id === dispDelBtn.dataset.dispDelegate);
       if (disp) {
         const supName = suppliersById.get(disp.supplierId)?.name || 'تأمین‌کننده';
-        import('./delegationModal.js')
+        import('../delegationModal.js')
           .then((m) =>
             m.openDelegateModal({
               store: ctx.store,
