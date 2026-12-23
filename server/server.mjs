@@ -824,6 +824,78 @@ function mergePublicPartSecurely(prevPublic = {}, rawIncoming = {}, user = {}, {
         delete nextOrd.profit;
         delete nextOrd.netProfit;
         if (prevOrd && 'accounting' in prevOrd) nextOrd.accounting = prevOrd.accounting;
+        if (Array.isArray(nextOrd.lines)) {
+          const prevLineById = new Map(
+            (Array.isArray(prevOrd?.lines) ? prevOrd.lines : [])
+              .filter((ln) => ln && ln.lineId)
+              .map((ln) => [String(ln.lineId), ln])
+          );
+          nextOrd.lines = nextOrd.lines.map((ln) => {
+            if (!ln || typeof ln !== 'object') return ln;
+            const prevLn = ln.lineId ? prevLineById.get(String(ln.lineId)) : null;
+            const copy = { ...ln };
+            if (prevLn && 'buyPrice' in prevLn) copy.buyPrice = prevLn.buyPrice;
+            else delete copy.buyPrice;
+            if (prevLn && 'unitBuyPrice' in prevLn) copy.unitBuyPrice = prevLn.unitBuyPrice;
+            else delete copy.unitBuyPrice;
+            if (prevLn && 'payableStatus' in prevLn) copy.payableStatus = prevLn.payableStatus;
+            else delete copy.payableStatus;
+            return copy;
+          });
+        }
+      }
+      // ادغام هم‌زمان ایمن بسته‌های سفارش بر اساس id/barcode تا ثبت هم‌زمان دو بسته توسط دو نفر هیچ‌کدام گم نشوند
+      if (prevOrd && (Array.isArray(prevOrd.parcels) || Array.isArray(nextOrd?.parcels))) {
+        const prevP = Array.isArray(prevOrd.parcels) ? prevOrd.parcels : [];
+        const nextP = Array.isArray(nextOrd?.parcels) ? nextOrd.parcels : [];
+        const explicitDetach = Number(nextOrd?.detachedAt || 0) > Number(prevOrd?.updatedAt || 0);
+        if (!explicitDetach && prevP.length > 0) {
+          const byId = new Map();
+          const byBc = new Map();
+          const normBc = (v) => String(v || '').replace(/\s+/g, '').trim().toUpperCase();
+          const pushP = (p) => {
+            if (!p || typeof p !== 'object') return;
+            const id = String(p.id || '').trim();
+            const bc = normBc(p.barcode);
+            if (!id && !bc) return;
+            const existing = (id && byId.get(id)) || (bc && byBc.get(bc)) || null;
+            if (!existing) {
+              const copy = {
+                ...p,
+                lineIds: Array.isArray(p.lineIds) ? [...new Set(p.lineIds.map(String))] : [],
+              };
+              if (id) byId.set(id, copy);
+              if (bc) byBc.set(bc, copy);
+              return;
+            }
+            existing.lineIds = [...new Set([...(existing.lineIds || []), ...(Array.isArray(p.lineIds) ? p.lineIds.map(String) : [])])];
+            if (!existing.notified && p.notified) {
+              existing.notified = true;
+              existing.notifiedAt = p.notifiedAt || existing.notifiedAt;
+              existing.notifiedBy = p.notifiedBy || existing.notifiedBy;
+            }
+            if (!existing.postageCost && p.postageCost) existing.postageCost = p.postageCost;
+            if (!existing.supplierId && p.supplierId) existing.supplierId = p.supplierId;
+            if (!existing.date && p.date) existing.date = p.date;
+          };
+          for (const p of prevP) pushP(p);
+          for (const p of nextP) pushP(p);
+          nextOrd.parcels = [...new Set([...byId.values(), ...byBc.values()])];
+          // بازمحاسبه ایمن وضعیت پوشش خطوط بعد از ادغام هم‌زمان
+          if (Array.isArray(nextOrd.lines) && nextOrd.lines.length > 1) {
+            const covered = new Set();
+            for (const p of nextOrd.parcels) {
+              if (!p || !p.barcode) continue;
+              for (const lid of Array.isArray(p.lineIds) ? p.lineIds : []) covered.add(String(lid));
+            }
+            if (covered.size > 0) {
+              const allCovered = nextOrd.lines.every((ln) => covered.has(String(ln?.lineId || '')));
+              nextOrd.shipStatus = allCovered ? 'shipped' : 'partial';
+              if (allCovered) nextOrd.status = 'shipped';
+              else if (nextOrd.status !== 'cancelled') nextOrd.status = 'packing';
+            }
+          }
+        }
       }
     }
 
