@@ -50,13 +50,18 @@ export function buildPartialShipmentContext(order, parcel = null) {
     for (const lid of Array.isArray(p.lineIds) ? p.lineIds : []) coveredSet.add(String(lid));
   }
   const thisPrcIds = new Set(Array.isArray(targetPrc?.lineIds) ? targetPrc.lineIds.map(String) : []);
+  const formatLineMsg = (l) => {
+    const cs = [l?.color || '', l?.size ? `سایز ${faNumber(l.size)}` : ''].filter(Boolean).join('/');
+    const base = `${l.name}${cs ? ` (${cs})` : ''}`;
+    return Number(l.qty) > 1 ? `${base} (${faNumber(l.qty)})` : base;
+  };
   const shippedNames = lines
     .filter((l) => (thisPrcIds.size ? thisPrcIds.has(String(l.lineId)) : coveredSet.has(String(l.lineId))))
-    .map((l) => (Number(l.qty) > 1 ? `${l.name} (${faNumber(l.qty)})` : l.name))
+    .map(formatLineMsg)
     .filter(Boolean);
   const remainingNames = lines
     .filter((l) => !coveredSet.has(String(l.lineId)))
-    .map((l) => (Number(l.qty) > 1 ? `${l.name} (${faNumber(l.qty)})` : l.name))
+    .map(formatLineMsg)
     .filter(Boolean);
   return {
     isPartial: coveredSet.size > 0 && remainingNames.length > 0,

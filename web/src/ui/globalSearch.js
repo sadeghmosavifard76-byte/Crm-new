@@ -5,6 +5,7 @@
  */
 import { esc, can } from '../core/security.js';
 import { faNumber, formatCodeFa, formatToman, normalizePersian, toLatinDigits } from '../core/jalali.js';
+import { deriveOrderLines } from '../core/orderLines.js';
 import { openDialog, closeDialog, showToast } from './feedback.js';
 import {
   SEARCH_RECENT_KEY,
@@ -154,9 +155,10 @@ export function runUnifiedSearch(query, ctxOrState, { filter = 'all', limit = 30
       ]
         .map((x) => digitsOnly(x))
         .filter(Boolean);
-      const lineNames = Array.isArray(o.lines)
-        ? o.lines.map((l) => normalizePersian(l?.name || '')).filter(Boolean)
-        : [];
+      const derivedLines = deriveOrderLines(o);
+      const lineSearchTexts = derivedLines
+        .map((l) => normalizePersian(`${l?.name || ''} ${l?.color || ''} ${l?.size || ''} ${isPacker ? '' : (l?.supplier || '')}`))
+        .filter(Boolean);
       const nm = normalizePersian(o.customerName || '');
       const pr = normalizePersian(o.product || '');
       const phD = isPacker ? '' : digitsOnly(o.phone || o.displayPhone || '');
@@ -177,7 +179,7 @@ export function runUnifiedSearch(query, ctxOrState, { filter = 'all', limit = 30
       } else if (qNorm && pr.includes(qNorm)) {
         reason = 'محصول';
         score = 72;
-      } else if (qNorm && lineNames.some((ln) => ln.includes(qNorm))) {
+      } else if (qNorm && lineSearchTexts.some((ln) => ln.includes(qNorm))) {
         reason = 'محصول خط سفارش';
         score = 70;
       } else if (qDigits && codeD && codeD.includes(qDigits)) {
@@ -186,8 +188,14 @@ export function runUnifiedSearch(query, ctxOrState, { filter = 'all', limit = 30
       }
       if (!reason) continue;
       const lineSummary =
-        Array.isArray(o.lines) && o.lines.length > 1
-          ? o.lines.map((l) => l?.name).filter(Boolean).join('، ')
+        derivedLines.length > 1
+          ? derivedLines
+              .map((l) => {
+                const cs = [l.color || '', l.size ? `سایز ${l.size}` : ''].filter(Boolean).join('/');
+                return `${l.name}${cs ? ` (${cs})` : ''}`;
+              })
+              .filter(Boolean)
+              .join('، ')
           : (o.product || '');
       out.push({
         type: 'order',

@@ -4,6 +4,7 @@
 
 import { faNumber, normalizePhone } from '../core/jalali.js';
 import { WORK_STATUSES, SHIP_STATUSES } from '../core/ordersEngine.js';
+import { deriveOrderLines } from '../core/orderLines.js';
 import { VersionedComputeCache } from '../core/versionedCache.js';
 import { showBusy, hideBusy } from '../ui/feedback.js';
 import { renderVideoLoaderHtml } from '../ui/loader.js';
@@ -125,11 +126,15 @@ export function computeAnalyticsSummary(enrichedOrders, calls = [], from = '', t
       const dayKey = d || 'نامشخص';
       dailyMap.set(dayKey, (dailyMap.get(dayKey) || 0) + 1);
 
-      const colorKey = o.color || 'نامشخص';
-      colorMap.set(colorKey, (colorMap.get(colorKey) || 0) + 1);
-
-      const sizeKey = o.size || 'نامشخص';
-      sizeMap.set(sizeKey, (sizeMap.get(sizeKey) || 0) + 1);
+      const oLines = deriveOrderLines(o);
+      const isMulti = oLines.length > 1;
+      for (const ln of oLines) {
+        const qty = Math.max(1, Math.trunc(Number(ln.qty) || 1));
+        const colorKey = ln.color || (isMulti ? 'نامشخص' : (o.color || 'نامشخص'));
+        colorMap.set(colorKey, (colorMap.get(colorKey) || 0) + qty);
+        const sizeKey = ln.size || (isMulti ? 'نامشخص' : (o.size || 'نامشخص'));
+        sizeMap.set(sizeKey, (sizeMap.get(sizeKey) || 0) + qty);
+      }
     }
   }
 

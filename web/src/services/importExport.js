@@ -6,6 +6,7 @@ import { sanitizeCsvCell, safeJsonParse, cleanText, uid } from '../core/security
 import { toLatinDigits, normalizePersian, validateIranPostBarcode, toJalaliISO } from '../core/jalali.js';
 import { ORDER_STATUSES, PAYMENT_METHODS } from '../core/store.js';
 import { classifyReceiptRow } from './receiptQuality.js';
+import { deriveOrderLines, formatOrderLineLabel, formatOrderColorSizeSummary } from '../core/orderLines.js';
 
 /**
  * دانلود ایمن فایل در مرورگر بدون هیچ لینک ناامن
@@ -42,9 +43,12 @@ const ORDER_EXPORT_HEADERS = Object.freeze([
 function orderToExportRow(o) {
   const carrierId = resolveOrderCarrierId(o);
   const carrier = getCarrierById(carrierId);
-  const lines = Array.isArray(o.lines) && o.lines.length ? o.lines : [];
+  const lines = deriveOrderLines(o);
   const productsJoined = lines.length
-    ? lines.map((l) => `${l.name || 'محصول'}${(Number(l.qty) || 1) > 1 ? ` ×${l.qty}` : ''}`).join(' | ')
+    ? lines.map((l) => {
+        const sup = l.supplier ? ` [${l.supplier}]` : '';
+        return `${formatOrderLineLabel(l, o)}${sup}`;
+      }).join(' | ')
     : (o.product || '');
   const parcels = Array.isArray(o.parcels) && o.parcels.length
     ? o.parcels.filter((p) => p && p.barcode)
@@ -52,6 +56,7 @@ function orderToExportRow(o) {
   const barcodesJoined = parcels.length
     ? parcels.map((p) => p.barcode).join(' | ')
     : (o.parcel?.barcode || o.barcode || '');
+  const lineSups = [...new Set(lines.map((l) => l.supplier).filter(Boolean))];
   return [
     o.oc || o.code || '',
     o.cc || '',
@@ -62,13 +67,13 @@ function orderToExportRow(o) {
     o.postal_code || o.postalCode || '',
     o.address || '',
     o.product || '',
-    o.color || '',
-    o.size || '',
+    lines.length > 1 ? formatOrderColorSizeSummary(o) : (lines[0]?.color || o.color || ''),
+    lines.length > 1 ? '' : (lines[0]?.size || o.size || ''),
     o.amountToman ?? o.amount ?? 0,
     o.deposit ?? 0,
     PAYMENT_METHODS[o.paymentMethod] || o.paymentMethod || '',
     o.seller || '',
-    Array.isArray(o.sups) && o.sups.length ? o.sups.join(' + ') : o.supplier || '',
+    lineSups.length ? lineSups.join(' + ') : (Array.isArray(o.sups) && o.sups.length ? o.sups.join(' + ') : o.supplier || ''),
     o.shipStatus || ORDER_STATUSES[o.status]?.label || o.status || '',
     o.ws || '',
     carrier?.label || 'پست جمهوری اسلامی',

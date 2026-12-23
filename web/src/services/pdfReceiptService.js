@@ -18,6 +18,7 @@ import {
   classifyReceiptRow,
 } from './receiptQuality.js';
 import { openDialog } from '../ui/feedback.js';
+import { deriveOrderLines, formatOrderLineLabel, formatOrderColorSizeSummary } from '../core/orderLines.js';
 
 export {
   RECEIPT_NAME_STOP_WORDS,
@@ -332,12 +333,12 @@ export function openPostalPrintModal(orders = []) {
   const list = [];
   for (const o of rawOrders) {
     if (!o) continue;
-    const lines = Array.isArray(o.lines) && o.lines.length ? o.lines : [];
+    const lines = deriveOrderLines(o);
     const parcels = Array.isArray(o.parcels) ? o.parcels.filter((p) => p && p.barcode) : [];
     if (!parcels.length) {
       const itemsText = lines.length > 1
-        ? lines.map((l) => `${l.name} × ${faNumber(l.qty || 1)}`).join('، ')
-        : `${o.product || 'محصول'} (${o.color || '—'} / سایز ${o.size || '—'})`;
+        ? lines.map((l) => formatOrderLineLabel(l, o)).join('، ')
+        : `${o.product || lines[0]?.name || 'محصول'} (${formatOrderColorSizeSummary(o)})`;
       list.push({
         o,
         barcode: o.parcel?.barcode || o.barcode || '',
@@ -352,8 +353,10 @@ export function openPostalPrintModal(orders = []) {
           .map((lid) => lineById.get(String(lid)))
           .filter(Boolean);
         const itemsText = matched.length
-          ? matched.map((l) => `${l.name} × ${faNumber(l.qty || 1)}`).join('، ')
-          : `${o.product || 'محصول'} (${o.color || '—'} / سایز ${o.size || '—'})`;
+          ? matched.map((l) => formatOrderLineLabel(l, o)).join('، ')
+          : lines.length > 1
+            ? lines.map((l) => formatOrderLineLabel(l, o)).join('، ')
+            : `${o.product || 'محصول'} (${formatOrderColorSizeSummary(o)})`;
         list.push({
           o,
           barcode: prc.barcode || '',

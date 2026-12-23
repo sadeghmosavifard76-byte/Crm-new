@@ -40,6 +40,7 @@ import { openDeliveryGalleryModal } from './supplierDeliveryModal.js';
 import { syncLinkOrderBack } from './ordersLinkModal.js';
 import {
   deriveOrderLines,
+  formatOrderColorSizeSummary,
   computeOrderShipmentCoverage,
   isPackerRoleState,
   maskSensitiveTextForPacker,
@@ -332,10 +333,22 @@ export function openOrderDetailModalUnified(ctx, orderId, { onEdit, onMessage } 
           ${phoneMasked ? '' : `<span><strong>موبایل:</strong> <span class="ltr mono">${esc(rawPhone || '—')}</span></span>`}
           <span><strong>شهر:</strong> ${esc(o.city || 'نامشخص')}</span>
           <span><strong>محصول:</strong> ${esc(o.product)}</span>
-          <span><strong>رنگ / سایز:</strong> ${esc(o.color || '—')} / ${esc(o.size || '—')}</span>
-          ${isPacker ? '' : `<span><strong>تأمین‌کننده:</strong> ${esc(o.sups.join(' + ') || o.supplier)}</span>`}
+          <span><strong>رنگ / سایز:</strong> ${esc(formatOrderColorSizeSummary(rawOrder, orderFinRec))}</span>
+          ${isPacker ? '' : `<span><strong>تأمین‌کننده:</strong> ${esc((orderLines.length > 1 ? [...new Set(orderLines.map((l) => l.supplier).filter(Boolean))] : (o.sups || [o.supplier]).filter(Boolean)).join(' + ') || '—')}</span>`}
           ${postalMasked ? '' : `<span><strong>کدپستی:</strong> <span class="ltr mono">${esc(o.postal_code || 'ثبت نشده')}</span></span>`}
         </div>
+        ${orderLines.length > 1
+          ? `<div class="panel pad-sm stack gap-xs small">
+               <strong class="small">📦 اقلام سفارش (${faNumber(orderLines.length)})</strong>
+               ${orderLines.map((ln) => {
+                 const cs = [ln.color || '', ln.size ? `سایز ${faNumber(ln.size)}` : ''].filter(Boolean).join(' / ');
+                 return `<div class="toolbar justify-between gap-xs">
+                   <span>${esc(ln.name)}${cs ? ` <span class="muted">(${esc(cs)})</span>` : ''} × ${faNumber(ln.qty)}</span>
+                   ${!isPacker && ln.supplier ? `<span class="pill pill-muted">${esc(ln.supplier)}</span>` : ''}
+                 </div>`;
+               }).join('')}
+             </div>`
+          : ''}
 
         ${
           addrMasked
@@ -906,37 +919,98 @@ export function openOrderDetailModalUnified(ctx, orderId, { onEdit, onMessage } 
           };
         });
 
-        try {
-          if (!accRepo.isPeriodClosed(o.date)) {
+        let accErrorMsg = '';
+        let restockSucceeded = false;
+        let adjRecorded = false;
+        if (accRepo.isPeriodClosed(o.date)) {
+          try {
+            accRepo.recordOrderPeriodAdjustment({
+              orderId: o.id,
+              orderDate: o.date,
+              reason: `مرجوعی (${retType === 'full' ? 'کامل' : 'جزئی'}): ${reason}`,
+              deltaSales: 0,
+              deltaCommission: 0,
+              deltaBuy: 0,
+              deltaShip: 0,
+              deltaRefund: refundAmount,
+              actor,
+            });
+            adjRecorded = true;
+          } catch (err) {
+            accErrorMsg = err?.message || 'خطا در ثبت سند تعدیل ماه بسته';
+          }
+        } else {
+          try {
             accRepo.saveOrderFin(o.id, o.date, { returnReason: reason }, { actor });
+          } catch (err) {
+            accErrorMsg = err?.message || 'خطا در ثبت مرجوعی در حسابداری';
           }
-          if (restocked) {
-            accRepo.adjustInventory(
-              {
-                name: o.product || 'محصول مرجوعی',
-                color: o.color || '',
-                size: String(o.size || ''),
-                qtyDelta: 1,
-                unitCost: Number(o.accounting?.buyCost) || 0,
-              },
-              actor
-            );
+        }
+
+        if (restocked) {
+          const linesToRestock = selectedLineObj
+            ? [selectedLineObj]
+            : orderLines.length > 0
+              ? orderLines
+              : [
+                  {
+                    name: o.product || 'محصول مرجوعی',
+                    color: o.color || '',
+                    size: String(o.size || ''),
+                    qty: 1,
+                    buyPrice: Number(o.accounting?.buyCost) || 0,
+                  },
+                ];
+          try {
+            for (const ln of linesToRestock) {
+              const lnQty = Math.max(1, Math.trunc(Number(ln.qty) || 1));
+              const unitCost = Math.max(0, Math.round(Number(ln.buyPrice ?? ln.unitBuyPrice ?? (orderLines.length <= 1 ? o.accounting?.buyCost : 0)) || 0));
+              accRepo.adjustInventory(
+                {
+                  name: ln.name || o.product || 'محصول مرجوعی',
+                  color: ln.color || '',
+                  size: String(ln.size || ''),
+                  qtyDelta: lnQty,
+                  unitCost,
+                },
+                actor
+              );
+            }
+            restockSucceeded = true;
+          } catch (err) {
+            accErrorMsg = accErrorMsg || err?.message || 'خطا در برگشت کالا به انبار';
           }
-        } catch {
-          // ignore if period closed
         }
 
         ordersMetaRepo.recordEdit(o.id, actor, `ثبت مرجوعی (${retType === 'full' ? 'کامل' : 'جزئی'}): ${reason}`);
-        showToast('مرجوعی ثبت شد و در محاسبات سود و انبار اعمال گردید ✔', 'ok');
+        if (accErrorMsg) {
+          showToast(`مرجوعی ثبت شد، اما خطایی رخ داد: ${accErrorMsg}`, 'bad');
+        } else if (restocked && restockSucceeded) {
+          showToast(
+            adjRecorded
+              ? 'مرجوعی ثبت شد؛ تعدیل در ماه باز جاری و برگشت به انبار اعمال گردید ✔'
+              : 'مرجوعی ثبت شد و در محاسبات سود و انبار اعمال گردید ✔',
+            'ok'
+          );
+        } else {
+          showToast(
+            adjRecorded
+              ? 'مرجوعی ثبت شد و سند تعدیل آن در ماه باز جاری ثبت گردید ✔'
+              : 'مرجوعی ثبت شد و در محاسبات سود اعمال گردید ✔',
+            'ok'
+          );
+        }
         const curAccAfterRet = accRepo.getData();
         const curFinAfterRet = curAccAfterRet.orderFin?.[o.id] || {};
         const hasSupplierAfterRet = Boolean(curFinAfterRet.supplierId || o.supplier || lineDeliveryStates.some((x) => x.sourcing !== 'warehouse'));
         if (canAcc && hasSupplierAfterRet && !curFinAfterRet.cancelChargePromptedAt && !accRepo.findDuplicateSupplierCharge({ orderId: o.id })) {
-          try {
-            if (!accRepo.isPeriodClosed(o.date)) {
+          if (!accRepo.isPeriodClosed(o.date)) {
+            try {
               accRepo.saveOrderFin(o.id, o.date, { cancelChargePromptedAt: Date.now() }, { actor });
+            } catch (err) {
+              showToast(err?.message || 'خطا در ذخیره وضعیت اعلان تأمین‌کننده', 'warn');
             }
-          } catch { /* ignore */ }
+          }
           openConfirmSubDialog(
             'هزینه‌ای گردن تأمین‌کننده است؟',
             `مرجوعی سفارش #${o.oc || o.code} ثبت شد. آیا هزینه‌ی برگشت یا کسر از تأمین‌کننده هم ثبت شود؟`,

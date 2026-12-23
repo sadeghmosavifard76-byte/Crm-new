@@ -568,8 +568,9 @@ function renderProfileIntoDialog(dialog, canonPhone, ctx) {
                             ${ordLines
                               .map((ln) => {
                                 const prc = bcMap.get(ln.lineId);
+                                const lnCs = [ln.color || '', ln.size ? `سایز ${faNumber(ln.size)}` : ''].filter(Boolean).join(' / ');
                                 return `<div class="toolbar justify-between gap-xs">
-                                  <span>${esc(ln.name)} × ${faNumber(ln.qty)}</span>
+                                  <span>${esc(ln.name)}${lnCs ? ` <span class="muted">(${esc(lnCs)})</span>` : ''} × ${faNumber(ln.qty)}</span>
                                   ${
                                     prc?.barcode
                                       ? `<span class="pill pill-ok">ارسال‌شده · <bdi dir="ltr" class="mono">${esc(prc.barcode)}</bdi></span>`
@@ -586,7 +587,7 @@ function renderProfileIntoDialog(dialog, canonPhone, ctx) {
                       <div>
                         <strong>سفارش #${formatCodeFa(o.stableCode)} · ${esc(o.product)}</strong>
                         <div class="small muted">
-                          ${displayJalali(o.date)} · ${esc(o.color || '—')} / سایز ${esc(o.size || '—')} · پرداخت: ${esc(OM_PAYMENT_LABELS[o.om.payment] || 'ثبت‌نشده')}
+                          ${displayJalali(o.date)}${ordLines.length > 1 ? ` · ${faNumber(ordLines.length)} محصول` : ` · ${esc(ordLines[0]?.color || o.color || '—')} / سایز ${esc(ordLines[0]?.size || o.size || '—')}`} · پرداخت: ${esc(OM_PAYMENT_LABELS[o.om.payment] || 'ثبت‌نشده')}
                         </div>
                       </div>
                       <div class="toolbar gap-xs">

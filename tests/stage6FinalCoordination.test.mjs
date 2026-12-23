@@ -193,7 +193,7 @@ test('Stage 6.6: CSV export includes multi-line محصولات & بارکدها 
   const csv = buildOrdersCsvString([multi]);
   assert.match(csv, /محصولات/);
   assert.match(csv, /بارکدها/);
-  assert.match(csv, /کفش چرم \| کمربند چرم/);
+  assert.match(csv, /کفش چرم \[کارگاه الف\] \| کمربند چرم \[کارگاه ب\]/);
   assert.match(csv, /111111111111111111111111 \| 222222222222222222222222/);
 
   const oldBackup = parseBackupJson(JSON.stringify({ orders: [{ id: 'old_1', product: 'کیف', barcode: '333' }] }));

@@ -249,22 +249,41 @@ export function normalizeOrderPurchaseLines(order, fin = {}) {
   const fallbackSupplierId = cleanText(fin?.supplierId || '', 80) || null;
   const rawLines = Array.isArray(fin?.lines) && fin.lines.length > 0 ? fin.lines : null;
 
+  const ordLines = Array.isArray(order?.lines) ? order.lines : [];
+  const ordLineById = new Map(ordLines.filter((l) => l?.lineId).map((l) => [String(l.lineId), l]));
+
   if (rawLines) {
+    const isMulti = rawLines.length > 1;
     return rawLines.map((ln, idx) => {
+      const lineId = cleanText(ln?.lineId || `${orderId}_ln_${idx + 1}`, 80);
+      const ordLn = ordLineById.get(lineId) || null;
       const qty = Math.max(1, Math.trunc(Number(ln?.qty) || 1));
-      const sourcing = SOURCING_MODES.includes(ln?.sourcing) ? ln.sourcing : 'supplier';
+      const sourcing = SOURCING_MODES.includes(ln?.sourcing)
+        ? ln.sourcing
+        : SOURCING_MODES.includes(ordLn?.sourcing)
+          ? ordLn.sourcing
+          : 'supplier';
       // اگر خط تک‌تایی است و buyPrice روی خط صفر ولی fin.buy مقدار دارد، از fin.buy استفاده کن
       let unitPrice = Math.max(0, roundInt(ln?.buyPrice ?? ln?.unitBuyPrice ?? 0));
-      if (unitPrice === 0 && rawLines.length === 1 && qty === 1 && fallbackBuy > 0) {
+      if (unitPrice === 0 && !isMulti && qty === 1 && fallbackBuy > 0) {
         unitPrice = fallbackBuy;
       }
+      const lineSupId = sourcing === 'warehouse'
+        ? null
+        : (cleanText(ln?.supplierId || ordLn?.supplierId || '', 80) || (isMulti ? null : fallbackSupplierId));
+      const lineSupName = cleanText(ln?.supplier || ordLn?.supplier || (isMulti ? '' : (order?.supplier || '')), 80);
+      const lineColor = cleanText(ln?.color ?? ordLn?.color ?? (isMulti ? '' : (order?.color || '')), 40);
+      const lineSize = cleanText(String(ln?.size ?? ordLn?.size ?? (isMulti ? '' : (order?.size || ''))), 24);
       return {
-        lineId: cleanText(ln?.lineId || `${orderId}_ln_${idx + 1}`, 80),
+        lineId,
         orderId,
-        name: cleanText(ln?.name || order?.product || 'کالای سفارش', 120),
+        name: cleanText(ln?.name || ordLn?.name || order?.product || 'کالای سفارش', 120),
         qty,
         sourcing,
-        supplierId: sourcing === 'warehouse' ? null : (cleanText(ln?.supplierId || '', 80) || fallbackSupplierId),
+        supplierId: lineSupId,
+        ...(lineSupName ? { supplier: lineSupName } : {}),
+        ...(lineColor ? { color: lineColor } : {}),
+        ...(lineSize ? { size: lineSize } : {}),
         warehouseItemId: ln?.warehouseItemId ? cleanText(ln.warehouseItemId, 80) : null,
         unitBuyPrice: unitPrice,
         orderedAmount: qty * unitPrice,
@@ -289,6 +308,9 @@ export function normalizeOrderPurchaseLines(order, fin = {}) {
       qty: 1,
       sourcing: fallbackSourcing,
       supplierId: fallbackSourcing === 'warehouse' ? null : fallbackSupplierId,
+      ...(order?.supplier ? { supplier: cleanText(order.supplier, 80) } : {}),
+      ...(order?.color ? { color: cleanText(order.color, 40) } : {}),
+      ...(order?.size ? { size: cleanText(String(order.size), 24) } : {}),
       warehouseItemId: null,
       unitBuyPrice: fallbackBuy,
       orderedAmount: fallbackBuy,
@@ -619,12 +641,14 @@ export function computeSupplierLedgersV6(orders, accData, omMap = {}, { calcOrde
     const lineStates = computeOrderLinesDeliveryState(o, fin, activeDeliveries, om);
     const orderProfit = typeof calcOrderProfitFn === 'function' ? roundInt(calcOrderProfitFn(o, fin, om)) : 0;
 
+    const isMultiLineOrd = lineStates.length > 1;
     for (const ln of lineStates) {
       if (ln.isWarehouse) continue; // انبار خودمان هیچ بدهی تأمین‌کننده ندارد
+      const fallbackLineSupName = isMultiLineOrd ? (ln.supplier || '') : (ln.supplier || o.supplier || '');
       // اگر سفارش بدون قیمت خرید و بدون نام تأمین‌کننده است (فروش هوایی بدون تأمین‌کننده) از ایجاد تأمین‌کننده جعلی پرهیز شود
-      if (ln.orderedAmount <= 0 && !ln.supplierId && !o.supplier) continue;
+      if (ln.orderedAmount <= 0 && !ln.supplierId && !fallbackLineSupName) continue;
 
-      const sup = ensureSupplier(ln.supplierId, o.supplier);
+      const sup = ensureSupplier(ln.supplierId, fallbackLineSupName);
       const ordSupKey = `${sup.id}:${o.id}`;
       if (!touchedOrderBySup.has(ordSupKey)) {
         touchedOrderBySup.add(ordSupKey);

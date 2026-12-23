@@ -7,8 +7,8 @@
  * - منبع واحد برای همگام‌سازی `order.lines` ↔ `orderFin.lines`.
  */
 
-import { cleanText } from './security.js';
-import { toLatinDigits } from './jalali.js';
+import { cleanText, esc } from './security.js';
+import { toLatinDigits, faNumber } from './jalali.js';
 
 export const WAREHOUSE_SUPPLIER_LABEL = 'انبار خودمان';
 export const WAREHOUSE_RE = /^\s*انبار\s*(خودمان|ما|فروشگاه)\s*$/;
@@ -59,6 +59,7 @@ export function deriveOrderLines(order, orderFin = null) {
   const finById = new Map(finLines.filter((l) => l?.lineId).map((l) => [String(l.lineId), l]));
 
   if (Array.isArray(order.lines) && order.lines.length > 0) {
+    const isSingleLine = order.lines.length === 1;
     return order.lines.map((ln, idx) => {
       const lineId = cleanText(ln?.lineId || makeOrderLineId(orderId, idx + 1), 80);
       const finLn = finById.get(lineId) || null;
@@ -75,6 +76,8 @@ export function deriveOrderLines(order, orderFin = null) {
         ? ln.buyPrice
         : finLn?.buyPrice ?? 0;
       const buyPrice = toSafeInt(rawBuy, { min: 0 });
+      const lnColor = cleanText(ln?.color ?? (isSingleLine ? (order.color ?? '') : ''), 40);
+      const lnSize = cleanText(String(ln?.size ?? (isSingleLine ? (order.size ?? '') : '')), 24);
       return {
         lineId,
         name: cleanText(ln?.name || order.product || 'کالای سفارش', 140),
@@ -84,8 +87,8 @@ export function deriveOrderLines(order, orderFin = null) {
         supplier: sourcing === 'warehouse' ? (supplier || WAREHOUSE_SUPPLIER_LABEL) : supplier,
         sourcing,
         buyPrice,
-        ...(ln?.color ? { color: cleanText(ln.color, 40) } : {}),
-        ...(ln?.size ? { size: cleanText(ln.size, 24) } : {}),
+        ...(lnColor ? { color: lnColor } : {}),
+        ...(lnSize ? { size: lnSize } : {}),
       };
     });
   }
@@ -191,6 +194,63 @@ export function summarizeOrderSuppliers(lines = [], fallbackSups = []) {
 }
 
 /**
+ * در سفارش چندمحصولی فقط وقتی رنگ یا سایز سطح سفارش مقدار می‌گیرد که همه‌ی خطوط مقدار یکسان داشته باشند.
+ */
+export function summarizeOrderUniformColorSize(lines = []) {
+  const list = Array.isArray(lines) ? lines : [];
+  if (!list.length) return { color: '', size: '' };
+  const colors = list.map((ln) => cleanText(ln?.color || '', 40));
+  const sizes = list.map((ln) => cleanText(String(ln?.size || ''), 24));
+  const firstColor = colors[0] || '';
+  const firstSize = sizes[0] || '';
+  const sameColor = Boolean(firstColor) && colors.every((c) => c === firstColor);
+  const sameSize = Boolean(firstSize) && sizes.every((s) => s === firstSize);
+  return {
+    color: sameColor ? firstColor : '',
+    size: sameSize ? firstSize : '',
+  };
+}
+
+/**
+ * قالب‌بندی استاندارد نام یک خط همراه با رنگ، سایز و تعداد بدون نشت بین محصولات مختلف
+ */
+export function formatOrderLineLabel(line, order = null, { includeQty = true, includeColorSize = true } = {}) {
+  const isMulti = Array.isArray(order?.lines) && order.lines.length > 1;
+  const color = includeColorSize
+    ? cleanText(line?.color || (!isMulti ? (order?.color || '') : ''), 40)
+    : '';
+  const size = includeColorSize
+    ? cleanText(String(line?.size || (!isMulti ? (order?.size || '') : '')), 24)
+    : '';
+  const csParts = [color, size ? `سایز ${size}` : ''].filter(Boolean);
+  const qty = Math.max(1, Math.trunc(Number(line?.qty) || 1));
+  const name = cleanText(line?.name || (!isMulti ? order?.product : '') || 'محصول', 140);
+  const csText = csParts.length ? ` (${csParts.join(' / ')})` : '';
+  const qtyText = includeQty && qty > 1 ? ` × ${qty}` : '';
+  return `${name}${csText}${qtyText}`;
+}
+
+export function formatOrderColorSizeSummary(order, orderFin = null) {
+  const lines = deriveOrderLines(order, orderFin);
+  if (lines.length <= 1) {
+    const ln = lines[0] || {};
+    const c = cleanText(ln.color || order?.color || '', 40);
+    const s = cleanText(String(ln.size || order?.size || ''), 24);
+    return `${c || '—'} / ${s || '—'}`;
+  }
+  const parts = lines
+    .map((ln) => {
+      const c = cleanText(ln.color || '', 40);
+      const s = cleanText(String(ln.size || ''), 24);
+      if (!c && !s) return '';
+      return [c || '—', s ? `سایز ${s}` : '—'].join(' / ');
+    })
+    .filter(Boolean);
+  if (!parts.length) return '— / —';
+  return [...new Set(parts)].join('، ');
+}
+
+/**
  * اعتبارسنجی خطوط سفارش در فرم ثبت/ویرایش
  */
 export function validateOrderLinesInput(rawLines = [], orderId = 'ord', { existingLines = [] } = {}) {
@@ -230,6 +290,8 @@ export function validateOrderLinesInput(rawLines = [], orderId = 'ord', { existi
     }
     usedIds.add(lineId);
 
+    const lnColor = cleanText(item.color ?? '', 40);
+    const lnSize = cleanText(String(item.size ?? ''), 24);
     normalized.push({
       lineId,
       name,
@@ -239,8 +301,8 @@ export function validateOrderLinesInput(rawLines = [], orderId = 'ord', { existi
       supplier: sourcing === 'warehouse' ? (supplier || WAREHOUSE_SUPPLIER_LABEL) : supplier,
       sourcing,
       buyPrice,
-      ...(item.color ? { color: cleanText(item.color, 40) } : {}),
-      ...(item.size ? { size: cleanText(item.size, 24) } : {}),
+      ...(lnColor ? { color: lnColor } : {}),
+      ...(lnSize ? { size: lnSize } : {}),
     });
   }
 
@@ -339,6 +401,8 @@ export function buildOrderFinLinesPatch(
       warehouseItemId: prevLn?.warehouseItemId ? cleanText(prevLn.warehouseItemId, 60) : null,
       buyPrice,
       unitPrice: Math.max(0, Math.round(Number(ln?.unitPrice ?? prevLn?.unitPrice ?? 0))),
+      ...(ln?.color ? { color: cleanText(ln.color, 40) } : {}),
+      ...(ln?.size ? { size: cleanText(String(ln.size), 24) } : {}),
       ...(prevLn?.deliveryState ? { deliveryState: prevLn.deliveryState } : {}),
       ...(prevLn?.payableStatus ? { payableStatus: prevLn.payableStatus } : {}),
       ...(prevLn?.dueBarcode ? { dueBarcode: prevLn.dueBarcode } : {}),
@@ -363,7 +427,7 @@ export function buildOrderFinLinesPatch(
     lines: finLines,
     buy: computedBuy,
     sourcing: allWarehouse ? 'warehouse' : 'supplier',
-    supplierId: nonWarehouseSupIds.length === 1 ? nonWarehouseSupIds[0] : (prevOrderFin?.supplierId || ''),
+    supplierId: nonWarehouseSupIds.length === 1 ? nonWarehouseSupIds[0] : '',
   };
 }
 
@@ -455,6 +519,23 @@ export function computeOrderShipmentCoverage(order) {
     if (barcodeMap.has(ln.lineId)) coveredLineIds.push(ln.lineId);
     else remainingLineIds.push(ln.lineId);
   }
+  const hasAnyParcelBarcode = barcodeMap.size > 0;
+  const legacyShipped =
+    totalLines > 0 &&
+    !hasAnyParcelBarcode &&
+    (String(order?.status || '').trim() === 'shipped' || String(order?.shipStatus || '').trim() === 'shipped');
+  if (legacyShipped) {
+    return {
+      totalLines,
+      shippedLines: totalLines,
+      unshippedLines: 0,
+      status: 'shipped',
+      label: 'ارسال‌شده',
+      coveredLineIds: lines.map((ln) => ln.lineId),
+      remainingLineIds: [],
+      legacyShippedFallback: true,
+    };
+  }
   const shippedLines = coveredLineIds.length;
   const unshippedLines = remainingLineIds.length;
   const status =
@@ -478,6 +559,57 @@ export function computeOrderShipmentCoverage(order) {
     label,
     coveredLineIds,
     remainingLineIds,
+  };
+}
+
+/**
+ * رندر مشترک خلاصه و فهرست خطوط محصول سفارش (برای تب سفارش‌ها و صف ارسال بدون کد تکراری)
+ */
+export function renderOrderProductsListHtml(
+  order,
+  { compact = false, showSummaryHeader = true, showBarcode = true, wrapperClass = 'pk-lines-list' } = {}
+) {
+  const lines = deriveOrderLines(order);
+  const cov = computeOrderShipmentCoverage(order);
+  const bcMap = getLineBarcodeMap(order);
+  const headerHtml = showSummaryHeader
+    ? `<div class="small muted">📦 ${faNumber(cov.totalLines)} محصول (${faNumber(cov.shippedLines)} از ${faNumber(cov.totalLines)} ارسال‌شده)</div>`
+    : '';
+  if (!lines.length) {
+    return { headerHtml, listHtml: '', fullHtml: headerHtml, cov, lines };
+  }
+  const rowsHtml = lines
+    .map((ln) => {
+      const prc = bcMap.get(ln.lineId);
+      const isShipped = Boolean(prc?.barcode) || cov.legacyShippedFallback === true;
+      const lnCs = [ln.color ? String(ln.color).trim() : '', ln.size ? `سایز ${faNumber(ln.size)}` : '']
+        .filter(Boolean)
+        .join(' / ');
+      const qtyTxt = `× ${faNumber(ln.qty || 1)}`;
+      const pillHtml = isShipped
+        ? prc?.barcode && showBarcode
+          ? `<span class="pill pill-ok">ارسال‌شده · <bdi dir="ltr" class="mono">${esc(prc.barcode)}</bdi></span>`
+          : '<span class="pill pill-ok">ارسال‌شده</span>'
+        : '<span class="pill pill-warn">منتظر بسته</span>';
+      if (compact) {
+        return `<div class="toolbar justify-between gap-xs small">
+          <span>${esc(ln.name || 'محصول')}${lnCs ? ` <span class="muted">(${esc(lnCs)})</span>` : ''} ${qtyTxt}</span>
+          ${pillHtml}
+        </div>`;
+      }
+      return `<div class="toolbar justify-between gap-xs">
+        <span>👞 ${esc(ln.name || 'محصول')}${lnCs ? ` <span class="muted">(${esc(lnCs)})</span>` : ''} ${qtyTxt}</span>
+        ${pillHtml}
+      </div>`;
+    })
+    .join('');
+  const listHtml = `<div class="stack gap-xs small ${esc(wrapperClass)}">${rowsHtml}</div>`;
+  return {
+    headerHtml,
+    listHtml,
+    fullHtml: `${headerHtml}${listHtml}`,
+    cov,
+    lines,
   };
 }
 
