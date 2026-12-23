@@ -83,6 +83,60 @@ export function exportOrdersToCsv(orders) {
 }
 
 /**
+ * تبدیل فهرست سفارش‌ها به فهرست برچسب‌های پستی (هر بسته یک برچسب مستقل با لیست محصولات داخل بسته).
+ * سفارش‌های قدیمی بدون `parcels[]` دقیقاً یک برچسب مثل قبل تولید می‌کنند.
+ */
+export function buildParcelLabelsForOrders(orders = []) {
+  const labels = [];
+  for (const o of Array.isArray(orders) ? orders : []) {
+    if (!o) continue;
+    const lines = Array.isArray(o.lines) && o.lines.length ? o.lines : [];
+    const parcels = Array.isArray(o.parcels) ? o.parcels.filter((p) => p && p.barcode) : [];
+    if (parcels.length === 0) {
+      const bc = o.parcel?.barcode || o.barcode || '';
+      const items = lines.length
+        ? lines.map((l) => ({ name: l.name, qty: Math.max(1, Math.trunc(Number(l.qty) || 1)) }))
+        : [{ name: o.product || 'محصول چرم', qty: Math.max(1, Math.trunc(Number(o.qty || o.quantity) || 1)) }];
+      labels.push({
+        order: o,
+        orderCode: o.oc || o.code || '',
+        parcelIndex: 1,
+        parcelCount: 1,
+        barcode: bc,
+        carrierId: resolveOrderCarrierId(o),
+        date: o.parcel?.date || o.date || '',
+        items,
+      });
+      continue;
+    }
+    const lineById = new Map(lines.map((l) => [String(l.lineId), l]));
+    parcels.forEach((prc, idx) => {
+      const prcLineIds = Array.isArray(prc.lineIds) && prc.lineIds.length ? prc.lineIds.map(String) : [];
+      const items = prcLineIds.length
+        ? prcLineIds
+            .map((lid) => lineById.get(lid))
+            .filter(Boolean)
+            .map((l) => ({ name: l.name, qty: Math.max(1, Math.trunc(Number(l.qty) || 1)) }))
+        : lines.length
+          ? lines.map((l) => ({ name: l.name, qty: Math.max(1, Math.trunc(Number(l.qty) || 1)) }))
+          : [{ name: o.product || 'محصول چرم', qty: 1 }];
+      labels.push({
+        order: o,
+        orderCode: o.oc || o.code || '',
+        parcelId: prc.id || '',
+        parcelIndex: idx + 1,
+        parcelCount: parcels.length,
+        barcode: prc.barcode || '',
+        carrierId: prc.carrierId || resolveOrderCarrierId(o),
+        date: prc.date || o.date || '',
+        items: items.length ? items : [{ name: o.product || 'محصول چرم', qty: 1 }],
+      });
+    });
+  }
+  return labels;
+}
+
+/**
  * کپی ایمن برای چسباندن مستقیم داخل اکسل (TSV با محافظ Formula Injection)
  */
 export function buildOrdersTsvString(orders) {

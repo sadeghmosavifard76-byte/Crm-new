@@ -1136,7 +1136,8 @@ export function openOrderDetailModalUnified(ctx, orderId, { onEdit, onMessage } 
       });
 
       body.querySelector('#od-send-barcode')?.addEventListener('click', () => {
-        onMessage?.({ order: o, templateId: 'tpl_barcode' });
+        const cov = computeOrderShipmentCoverage(o);
+        onMessage?.({ order: o, templateId: cov.status === 'partial' ? 'tpl_partial' : 'tpl_barcode' });
       });
 
       body.querySelector('#od-customer-profile')?.addEventListener('click', () => {

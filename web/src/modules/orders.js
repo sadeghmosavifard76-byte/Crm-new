@@ -52,6 +52,7 @@ import {
   validateOrderLinesInput,
   lineHasProtectedLinks,
   syncOrderFinFromOrderLines,
+  computeOrderShipmentCoverage,
 } from '../core/orderLines.js';
 import {
   exportOrdersToCsv,
@@ -65,7 +66,16 @@ import {
   downloadSampleOrdersTemplate,
 } from '../services/xlsxService.js';
 import { listPromoPhotos, copyDataUrlImageToClipboard } from '../services/photoStore.js';
-import { MESSENGERS, renderTemplate, buildMessengerUrl, copyToClipboard, logOutgoingMessage } from '../services/messaging.js';
+import {
+  MESSENGERS,
+  PARTIAL_SHIPMENT_TEMPLATE_ID,
+  PARTIAL_SHIPMENT_TEMPLATE_BODY,
+  buildPartialShipmentContext,
+  renderTemplate,
+  buildMessengerUrl,
+  copyToClipboard,
+  logOutgoingMessage,
+} from '../services/messaging.js';
 import { openCameraScannerModal } from '../services/cameraScanner.js';
 import { crmRepo, toCanonicalPhone, buildAllCustomerProfiles } from '../core/crmEngine.js';
 import { calculateCustomerTier, getTierRank, renderTierBadgeButton } from '../core/tiers.js';
@@ -2789,14 +2799,23 @@ export function openLinkOrdersModal(ctx) {
 }
 
 export function openMessageCenterModal(ctx, { order = null, phone = '', name = '', templateId = '', extraContext = {} } = {}) {
-  const templates = ctx.store.getState().templates;
+  const baseTemplates = Array.isArray(ctx.store.getState().templates) ? ctx.store.getState().templates : [];
+  const templates = baseTemplates.some((t) => t.id === PARTIAL_SHIPMENT_TEMPLATE_ID)
+    ? baseTemplates
+    : [
+        ...baseTemplates,
+        { id: PARTIAL_SHIPMENT_TEMPLATE_ID, title: 'ارسال جزئی (بسته)', body: PARTIAL_SHIPMENT_TEMPLATE_BODY },
+      ];
   const targetPhone = order?.displayPhone || order?.phone || phone;
   const targetName = order?.customerName || name || 'مشتری';
+  const cov = order ? computeOrderShipmentCoverage(order) : null;
+  const partialCtx = order ? buildPartialShipmentContext(order) : { isPartial: false, barcode: '' };
 
-  // انتخاب هوشمند قالب بر اساس وضعیت سفارش (ارسال‌شده / در انتظار / بیعانه / تأخیر)
+  // انتخاب هوشمند قالب بر اساس وضعیت سفارش (ارسال جزئی / ارسال‌شده / در انتظار / بیعانه)
   let autoTplId = templateId;
   if (!autoTplId && order) {
-    if (order.parcel?.barcode || order.barcode) autoTplId = 'tpl_barcode';
+    if (cov?.status === 'partial' && partialCtx.barcode) autoTplId = PARTIAL_SHIPMENT_TEMPLATE_ID;
+    else if (order.parcel?.barcode || order.barcode) autoTplId = 'tpl_barcode';
     else if (order.paymentMethod === 'deposit' || ((order.deposit || 0) > 0 && (order.deposit || 0) < (order.amountToman || order.amount || 0))) {
       autoTplId = 'tpl_confirm';
     } else autoTplId = 'tpl_waiting';
@@ -2805,7 +2824,9 @@ export function openMessageCenterModal(ctx, { order = null, phone = '', name = '
   const mergedCtx = {
     ...(order || { name: targetName }),
     code: order?.oc || order?.code || '',
-    barcode: order?.parcel?.barcode || order?.barcode || '',
+    barcode: partialCtx.barcode || order?.parcel?.barcode || order?.barcode || '',
+    shippedItems: partialCtx.shippedItems,
+    remainingItems: partialCtx.remainingItems,
     carriers: ctx.store.getState()?.settings?.carriers || [],
     ...extraContext,
   };
@@ -3140,11 +3161,15 @@ export function openBarcodeQueueModal(ctx) {
   let sentIds = new Set();
 
   const buildBarcodeText = (o) => {
-    const bc = String(o.parcel?.barcode || o.barcode || '').trim();
-    return renderTemplate(templateBody, {
+    const partialCtx = buildPartialShipmentContext(o);
+    const bc = String(partialCtx.barcode || o.parcel?.barcode || o.barcode || '').trim();
+    const tpl = partialCtx.isPartial ? PARTIAL_SHIPMENT_TEMPLATE_BODY : templateBody;
+    return renderTemplate(tpl, {
       ...o,
       code: o.oc || o.code || '',
       barcode: bc,
+      shippedItems: partialCtx.shippedItems,
+      remainingItems: partialCtx.remainingItems,
       carriers: ctx.store.getState()?.settings?.carriers || [],
     });
   };
