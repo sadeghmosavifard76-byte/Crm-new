@@ -338,7 +338,12 @@ export function buildOrderFinLinesPatch(
       supplierId: sourcing === 'warehouse' ? null : (cleanText(ln?.supplierId || prevLn?.supplierId || '', 60) || null),
       warehouseItemId: prevLn?.warehouseItemId ? cleanText(prevLn.warehouseItemId, 60) : null,
       buyPrice,
+      unitPrice: Math.max(0, Math.round(Number(ln?.unitPrice ?? prevLn?.unitPrice ?? 0))),
       ...(prevLn?.deliveryState ? { deliveryState: prevLn.deliveryState } : {}),
+      ...(prevLn?.payableStatus ? { payableStatus: prevLn.payableStatus } : {}),
+      ...(prevLn?.dueBarcode ? { dueBarcode: prevLn.dueBarcode } : {}),
+      ...(prevLn?.dueAt ? { dueAt: prevLn.dueAt } : {}),
+      ...(prevLn?.dueCarrierId ? { dueCarrierId: prevLn.dueCarrierId } : {}),
       returnedQty: Math.max(0, Math.trunc(Number(prevLn?.returnedQty || 0))),
     };
   });
@@ -802,4 +807,63 @@ export function detachBarcodeFromLine(order, { barcode = '', lineId = '', actor 
   };
 
   return { ok: true, patch, coverage, historyEntry };
+}
+
+/**
+ * محاسبه سود و حاشیه سود به تفکیک هر خط، تأمین‌کننده و محصول (سازگار با سفارش‌های قدیمی و چندمحصولی).
+ * سود سفارش = جمع (فروش - خرید) تمام خطوط.
+ */
+export function computeOrderLinesProfitBreakdown(order, orderFin = null) {
+  const lines = deriveOrderLines(order, orderFin);
+  const items = lines.map((ln) => {
+    const qty = Math.max(1, Math.trunc(Number(ln.qty) || 1));
+    const saleTotal = qty * Math.max(0, Math.round(Number(ln.unitPrice || 0)));
+    const buyTotal = qty * Math.max(0, Math.round(Number(ln.buyPrice || 0)));
+    const profit = saleTotal - buyTotal;
+    return {
+      lineId: ln.lineId,
+      name: ln.name,
+      qty,
+      supplierId: ln.sourcing === 'warehouse' ? '' : (ln.supplierId || ''),
+      supplier: ln.sourcing === 'warehouse' ? WAREHOUSE_SUPPLIER_LABEL : (ln.supplier || 'نامشخص'),
+      sourcing: ln.sourcing,
+      saleTotal,
+      buyTotal,
+      profit,
+    };
+  });
+  const totalSale = items.reduce((s, it) => s + it.saleTotal, 0);
+  const totalBuy = items.reduce((s, it) => s + it.buyTotal, 0);
+  const totalProfit = totalSale - totalBuy;
+
+  const bySupplier = {};
+  const byProduct = {};
+  for (const it of items) {
+    const sk = it.supplierId || it.supplier || 'نامشخص';
+    if (!bySupplier[sk]) {
+      bySupplier[sk] = { supplierKey: sk, supplier: it.supplier, supplierId: it.supplierId, sale: 0, buy: 0, profit: 0, qty: 0 };
+    }
+    bySupplier[sk].sale += it.saleTotal;
+    bySupplier[sk].buy += it.buyTotal;
+    bySupplier[sk].profit += it.profit;
+    bySupplier[sk].qty += it.qty;
+
+    const pk = it.name || 'کالای سفارش';
+    if (!byProduct[pk]) {
+      byProduct[pk] = { name: pk, sale: 0, buy: 0, profit: 0, qty: 0 };
+    }
+    byProduct[pk].sale += it.saleTotal;
+    byProduct[pk].buy += it.buyTotal;
+    byProduct[pk].profit += it.profit;
+    byProduct[pk].qty += it.qty;
+  }
+
+  return {
+    items,
+    totalSale,
+    totalBuy,
+    totalProfit,
+    bySupplier: Object.values(bySupplier),
+    byProduct: Object.values(byProduct),
+  };
 }

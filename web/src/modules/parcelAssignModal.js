@@ -160,7 +160,9 @@ export function commitParcelAttachment(
       .then(({ accRepo }) =>
         accRepo.registerOrderBarcodeDelivery(updatedOrder.id, {
           barcode: res.parcel.barcode,
+          carrierId: res.parcel.carrierId,
           shippedDate: shipDate,
+          lineIds: res.parcel.lineIds,
           order: updatedOrder,
           actor,
         })

@@ -700,6 +700,13 @@ export function normalizeOrderFinV6(orderId, fin = {}, order = null) {
       buyPrice: Math.max(0, Math.round(Number(ln?.buyPrice ?? ln?.unitBuyPrice ?? 0))),
       deliveryState: DELIVERY_STATES.includes(ln?.deliveryState) ? ln.deliveryState : undefined,
       returnedQty: Math.max(0, Math.trunc(Number(ln?.returnedQty || 0))),
+      ...(SUPPLIER_PAYABLE_STATUSES.includes(ln?.payableStatus) ? { payableStatus: ln.payableStatus } : {}),
+      ...(ln?.dueBarcode ? { dueBarcode: cleanText(ln.dueBarcode, 80) } : {}),
+      ...(ln?.dueAt ? { dueAt: cleanText(ln.dueAt, 40) } : {}),
+      ...(ln?.dueCarrierId ? { dueCarrierId: cleanText(ln.dueCarrierId, 60) } : {}),
+      ...(ln?.unitPrice !== undefined && ln?.unitPrice !== null && ln?.unitPrice !== ''
+        ? { unitPrice: Math.max(0, Math.round(Number(ln.unitPrice) || 0)) }
+        : {}),
     }));
   } else if (Array.isArray(order?.lines) && order.lines.length > 0) {
     lines = order.lines.map((ln, idx) => {

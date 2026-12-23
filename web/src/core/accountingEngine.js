@@ -5682,31 +5682,99 @@ export class AccountingRepository {
    * ثبت خودکار و ایدمپوتنت تحویل به محض ثبت بارکد روی سفارش (گام ۶ مسیر ۱)
    * ثبت مجدد بارکد روی همان سفارش هرگز بدهی را دوباره‌شماری نمی‌کند.
    */
-  registerOrderBarcodeDelivery(orderId, { barcode = '', carrierId = '', shippedDate = '', order = null, actor = 'سیستم' } = {}) {
+  registerOrderBarcodeDelivery(orderId, { barcode = '', carrierId = '', shippedDate = '', lineIds = null, order = null, actor = 'سیستم' } = {}) {
     const cleanOid = cleanText(orderId || order?.id || '', 80);
     const cleanBc = cleanText(toLatinDigits(String(barcode || order?.parcel?.barcode || order?.barcode || '')).trim(), 80);
     if (!cleanOid || !cleanBc) return { updated: false, alreadyDue: false };
 
     const dueDate = Dates.parseJalali(shippedDate || order?.parcel?.date || toJalaliISO())?.iso || toJalaliISO();
+    const resolvedCarrier = cleanText(carrierId || '', 60);
     if (!this.#data.orderFin || typeof this.#data.orderFin !== 'object') this.#data.orderFin = {};
     const prev = this.#data.orderFin[cleanOid] || null;
+    const baseFin = normalizeOrderFinV6(cleanOid, prev || { orderId: cleanOid }, order);
 
-    // ایدمپوتنسی: اگر همین بارکد قبلاً ثبت شده و وضعیت due/paid است، دوباره ثبت نشود
-    if (prev && prev.lastDueBarcode === cleanBc && (prev.supplierPayableStatus === 'due' || prev.supplierPayableStatus === 'paid')) {
+    // تعیین خطوط هدف: lineIds صریح ← بسته متناظر در order.parcels ← همه خطوط (سازگاری با سفارش قدیمی)
+    let targetLineIds = Array.isArray(lineIds) && lineIds.length
+      ? lineIds.map((id) => cleanText(id, 80)).filter(Boolean)
+      : null;
+    if (!targetLineIds && Array.isArray(order?.parcels) && order.parcels.length > 0) {
+      const matchedPrc = order.parcels.find((p) => p && cleanText(toLatinDigits(String(p.barcode || '')).trim(), 80) === cleanBc);
+      if (matchedPrc && Array.isArray(matchedPrc.lineIds) && matchedPrc.lineIds.length) {
+        targetLineIds = matchedPrc.lineIds.map((id) => cleanText(id, 80)).filter(Boolean);
+      }
+    }
+    const isLineScoped = Boolean(targetLineIds && targetLineIds.length > 0);
+    const targetSet = isLineScoped
+      ? new Set(targetLineIds)
+      : new Set((baseFin.lines || []).map((l) => l.lineId));
+
+    // ایدمپوتنسی خط‌محور و سازگار عقب‌رو
+    if (!isLineScoped && prev && prev.lastDueBarcode === cleanBc && (prev.supplierPayableStatus === 'due' || prev.supplierPayableStatus === 'paid')) {
+      return { updated: false, alreadyDue: true, orderFin: prev };
+    }
+    const targetSupplierLines = (baseFin.lines || []).filter((l) => targetSet.has(l.lineId) && l.sourcing !== 'warehouse');
+    if (
+      isLineScoped &&
+      prev &&
+      targetSupplierLines.length > 0 &&
+      targetSupplierLines.every((l) => l.dueBarcode === cleanBc && (l.payableStatus === 'due' || l.payableStatus === 'paid'))
+    ) {
       return { updated: false, alreadyDue: true, orderFin: prev };
     }
 
     const before = prev ? JSON.parse(JSON.stringify(prev)) : null;
     const now = Date.now();
+    const nextLines = (baseFin.lines || []).map((ln) => {
+      if (!targetSet.has(ln.lineId)) return ln;
+      if (ln.sourcing === 'warehouse') {
+        return {
+          ...ln,
+          dueBarcode: ln.dueBarcode || cleanBc,
+          dueAt: ln.dueAt || dueDate,
+          dueCarrierId: resolvedCarrier || ln.dueCarrierId || '',
+        };
+      }
+      const nextPayStatus = prev?.supplierPaid || ln.payableStatus === 'paid' ? 'paid' : 'due';
+      return {
+        ...ln,
+        payableStatus: nextPayStatus,
+        dueBarcode: cleanBc,
+        dueAt: ln.dueAt || dueDate,
+        dueCarrierId: resolvedCarrier || ln.dueCarrierId || '',
+        deliveryState: ln.deliveryState || 'shipped_by_supplier',
+      };
+    });
+
+    // مشتق‌سازی وضعیت سطح سفارش از وضعیت خطوط (خطوط انبار بدهی نمی‌سازند)
+    const supplierLines = nextLines.filter((l) => l.sourcing !== 'warehouse');
+    let derivedPayableStatus = prev?.supplierPaid ? 'paid' : 'due';
+    if (supplierLines.length > 0) {
+      const anyDue = supplierLines.some((l) => l.payableStatus === 'due');
+      const allPaid = supplierLines.every((l) => l.payableStatus === 'paid');
+      derivedPayableStatus = prev?.supplierPaid || allPaid ? 'paid' : anyDue ? 'due' : 'not_due';
+    } else if (nextLines.length > 0) {
+      derivedPayableStatus = 'not_due';
+    }
+
+    // وضعیت ارسال سطح سفارش فقط وقتی همه‌ی خطوط دارای بارکد باشند `shipped` می‌شود
+    const allLinesShipped = nextLines.length > 0 && nextLines.every((l) => {
+      if (l.dueBarcode) return true;
+      if (Array.isArray(order?.parcels) && order.parcels.length > 0) {
+        return order.parcels.some((p) => p?.barcode && Array.isArray(p.lineIds) && p.lineIds.includes(l.lineId));
+      }
+      return !isLineScoped;
+    });
+
     const next = normalizeOrderFinV6(
       cleanOid,
       {
         ...(prev || { orderId: cleanOid }),
-        supplierPayableStatus: prev?.supplierPaid ? 'paid' : 'due',
-        supplierDueAt: prev?.supplierDueAt || dueDate,
-        fulfillmentStatus: 'shipped',
+        lines: nextLines,
+        supplierPayableStatus: derivedPayableStatus,
+        supplierDueAt: derivedPayableStatus === 'due' || derivedPayableStatus === 'paid' ? (prev?.supplierDueAt || dueDate) : (prev?.supplierDueAt || ''),
+        fulfillmentStatus: allLinesShipped ? 'shipped' : (prev?.fulfillmentStatus === 'shipped' ? 'shipped' : 'packed'),
         lastDueBarcode: cleanBc,
-        lastDueCarrierId: cleanText(carrierId || prev?.lastDueCarrierId || '', 60),
+        lastDueCarrierId: resolvedCarrier || prev?.lastDueCarrierId || '',
         version: (prev?.version || 0) + 1,
         updatedAt: now,
         updatedBy: cleanText(actor, 60),
