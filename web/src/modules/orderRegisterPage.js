@@ -12,7 +12,7 @@ import { toCanonicalPhone, buildAllCustomerProfiles } from '../core/crmEngine.js
 import { workflowApi, fileToBase64 } from '../core/orderWorkflow.js';
 import { showToast, showBusy, hideBusy } from '../ui/feedback.js';
 
-const ICON_BACK = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>';
+const ICON_BACK = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>';
 const ICON_CART = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.7 13.4a2 2 0 0 0 2 1.6h9.7a2 2 0 0 0 2-1.6L23 6H6"/></svg>';
 const ICON_USER = '<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zm0 2c-4.4 0-8 2.2-8 5v1h16v-1c0-2.8-3.6-5-8-5z"/></svg>';
 const ICON_BAG = '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>';
@@ -162,16 +162,20 @@ export function openOrderRegisterPage(ctx, { linkOrder = null, prefill = null, o
         <div class="wf-l-section-body">
           <div class="wf-l-cust-cell">
             <span class="wf-l-avatar" aria-hidden="true">${ICON_USER}</span>
-            <div class="wf-v2-grid-2 flex-1">
-              <div class="field">
-                <label for="reg-phone">شماره تماس *</label>
-                <input class="input ltr" id="reg-phone" inputmode="tel" value="${esc(linkOrder?.phone || prefill?.phone || '')}" placeholder="0912..." required />
-                <div class="small muted" id="reg-cust-match"></div>
-              </div>
-              <div class="field">
-                <label for="reg-name">نام و نام خانوادگی *</label>
-                <input class="input" id="reg-name" value="${esc(linkOrder?.name || prefill?.customerName || '')}" placeholder="نام مشتری" required />
-              </div>
+            <div class="wf-l-cust-meta">
+              <span class="wf-l-cust-name">اطلاعات خریدار</span>
+              <span class="small muted">با واردکردن شماره، سوابق مشتری خودکار پر می‌شود</span>
+            </div>
+          </div>
+          <div class="wf-v2-grid-2">
+            <div class="field">
+              <label for="reg-phone">شماره تماس *</label>
+              <input class="input ltr" id="reg-phone" inputmode="tel" value="${esc(linkOrder?.phone || prefill?.phone || '')}" placeholder="0912..." required />
+              <div class="small muted" id="reg-cust-match"></div>
+            </div>
+            <div class="field">
+              <label for="reg-name">نام و نام خانوادگی *</label>
+              <input class="input" id="reg-name" value="${esc(linkOrder?.name || prefill?.customerName || '')}" placeholder="نام مشتری" required />
             </div>
           </div>
           <div class="wf-v2-grid-2">
@@ -215,10 +219,10 @@ export function openOrderRegisterPage(ctx, { linkOrder = null, prefill = null, o
             <div class="field">
               <label for="reg-pay-method">روش پرداخت</label>
               <select class="select" id="reg-pay-method">
-                <option value="card">کارت‌به‌کارت / واریز</option>
+                <option value="card">کارت‌به‌کارت</option>
                 <option value="gateway">درگاه پرداخت</option>
                 <option value="snapppay">اقساطی پلتفرم</option>
-                <option value="deposit">بیعانه / منتظر تسویه</option>
+                <option value="deposit">بیعانه / تسویه</option>
                 <option value="cod">پرداخت در محل</option>
               </select>
             </div>
@@ -233,7 +237,7 @@ export function openOrderRegisterPage(ctx, { linkOrder = null, prefill = null, o
             <div class="field">
               <label for="reg-discount-type">نوع تخفیف</label>
               <select class="select" id="reg-discount-type">
-                <option value="amount">مبلغ ثابت (تومان)</option>
+                <option value="amount">مبلغی (تومان)</option>
                 <option value="percent">درصدی (%)</option>
               </select>
             </div>
@@ -258,7 +262,7 @@ export function openOrderRegisterPage(ctx, { linkOrder = null, prefill = null, o
             </label>
             <div id="reg-receipt-thumbs" class="toolbar gap-xs wrap"></div>
           </div>
-          <label class="toolbar gap-xs small">
+          <label class="wf-l-check small">
             <input type="checkbox" id="reg-hold-deposit" />
             <span><strong>کنارگذاشته / منتظر تسویه</strong> (تا تکمیل تسویه به صف فوری انبار نرود)</span>
           </label>
