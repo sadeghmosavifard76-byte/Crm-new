@@ -68,8 +68,17 @@ import {
 } from './permissions.mjs';
 import {
   WORKFLOW_STAGES,
+  STAGE_ACCESS_KEYS,
   DEFAULT_SLA_CONFIG,
+  DEFAULT_AUTOCLOSE_CONFIG,
+  DEFAULT_REMINDER_CONFIG,
   sanitizeSlaConfig,
+  sanitizeAutoCloseConfig,
+  sanitizeReminderConfig,
+  getDefaultStageAccessForUser,
+  userHasStageKey,
+  computeOrderTotalsServer,
+  isAutoCloseCandidate,
   deriveWorkflowStage,
   ensureOrderWorkflow,
   computeOverdueInfo,
@@ -789,10 +798,13 @@ function mergePublicPartSecurely(prevPublic = {}, rawIncoming = {}, user = {}, {
     const hideFin = !canRole(user, 'accounting', 'edit');
     const isSeller = wfRole === 'seller';
 
+    const stageAccessMap = prevPublic?.workflowSettings?.stageAccess || null;
+    const LOCKED_WF_STAGES = new Set(['awaiting_accounting_review', 'ready_to_pack', 'shipped_awaiting_close', 'closed']);
+
     for (const [id, nextOrd] of nextById.entries()) {
       const prevOrd = prevById.get(id);
       // فروشنده نمی‌تواند سفارشِ فروشنده دیگر یا سفارشِ غیرقابل‌مشاهده را از sync دستکاری کند
-      if (isSeller && prevOrd && !isOrderVisibleToUser(prevOrd, user)) {
+      if (isSeller && prevOrd && !isOrderVisibleToUser(prevOrd, user, stageAccessMap)) {
         nextById.set(id, { ...prevOrd });
         continue;
       }
@@ -806,15 +818,67 @@ function mergePublicPartSecurely(prevPublic = {}, rawIncoming = {}, user = {}, {
           if (!nextOrd.seller || String(nextOrd.seller).trim() === 'نامشخص') {
             nextOrd.seller = String(user.name || user.email || '').slice(0, 80);
           }
-          nextOrd.workflow = ensureOrderWorkflow({ ...nextOrd, workflow: undefined }, nowTs);
+          // سفارش جدید ثبت‌شده از sync هرگز نمی‌تواند وضعیت ارسالی/بسته‌شده/بارکد را از کلاینت بگیرد
+          nextOrd.status = 'pending';
+          nextOrd.packed = false;
+          nextOrd.shipStatus = 'unshipped';
+          delete nextOrd.barcode;
+          delete nextOrd.parcel;
+          nextOrd.parcels = [];
+          delete nextOrd.carrierId;
+          const totals = computeOrderTotalsServer(nextOrd);
+          if (totals.finalAmount > 0 || (Array.isArray(nextOrd.lines) && nextOrd.lines.length > 0)) {
+            nextOrd.amountToman = totals.finalAmount;
+            nextOrd.amount = totals.finalAmount;
+            nextOrd.remaining = totals.remaining;
+          }
+          const wantsHold = nextOrd.holdForDeposit === true;
+          delete nextOrd.holdForDeposit;
+          nextOrd.workflow = ensureOrderWorkflow(
+            {
+              ...nextOrd,
+              workflow: {
+                stage: wantsHold ? 'on_hold_deposit' : 'awaiting_warehouse',
+                wfVersion: 1,
+                stageEnteredAt: nowTs,
+                events: [
+                  {
+                    id: `wfe_${crypto.randomBytes(8).toString('hex')}`,
+                    at: nowTs,
+                    actor: String(user.name || user.email || 'فروشنده').slice(0, 80),
+                    actorId: String(user.uid || user.id || '').slice(0, 80),
+                    actorRole: wfRole,
+                    action: 'order_created',
+                    fromStage: '',
+                    toStage: wantsHold ? 'on_hold_deposit' : 'awaiting_warehouse',
+                    reason: wantsHold ? 'ثبت با بیعانه / منتظر تسویه' : 'ثبت سفارش جدید',
+                    note: '',
+                    attachments: [],
+                  },
+                ],
+              },
+            },
+            nowTs
+          );
         } else {
           delete nextOrd.workflow;
         }
-        // فروشنده نمی‌تواند مالکیت سفارش را تغییر دهد
+        // فروشنده نمی‌تواند مالکیت، وضعیت ارسال، بسته‌بندی یا بارکد را از مسیر sync دور بزند
         if (isSeller && prevOrd) {
           if ('seller' in prevOrd) nextOrd.seller = prevOrd.seller;
           if ('sellerUserId' in prevOrd) nextOrd.sellerUserId = prevOrd.sellerUserId;
           if ('sellerUserIds' in prevOrd) nextOrd.sellerUserIds = prevOrd.sellerUserIds;
+          for (const lockedKey of ['status', 'packed', 'shipStatus', 'barcode', 'parcel', 'carrierId']) {
+            if (lockedKey in prevOrd) nextOrd[lockedKey] = prevOrd[lockedKey];
+            else delete nextOrd[lockedKey];
+          }
+          // قفل مبالغ و ردیف‌ها پس از تأیید انبار یا حسابداری
+          const prevStage = prevOrd.workflow?.stage || '';
+          if (LOCKED_WF_STAGES.has(prevStage)) {
+            for (const finKey of ['amount', 'amountToman', 'discount', 'discountAmount', 'lines']) {
+              if (finKey in prevOrd) nextOrd[finKey] = prevOrd[finKey];
+            }
+          }
         }
       }
       if (hideFin && nextOrd && typeof nextOrd === 'object') {
@@ -881,8 +945,8 @@ function mergePublicPartSecurely(prevPublic = {}, rawIncoming = {}, user = {}, {
           for (const p of prevP) pushP(p);
           for (const p of nextP) pushP(p);
           nextOrd.parcels = [...new Set([...byId.values(), ...byBc.values()])];
-          // بازمحاسبه ایمن وضعیت پوشش خطوط بعد از ادغام هم‌زمان
-          if (Array.isArray(nextOrd.lines) && nextOrd.lines.length > 1) {
+          // بازمحاسبه ایمن وضعیت پوشش خطوط بعد از ادغام هم‌زمان (فقط برای مدیر؛ فروشنده از مسیر sync نمی‌تواند وضعیت ارسال را تغییر دهد)
+          if (user.role === 'admin' && Array.isArray(nextOrd.lines) && nextOrd.lines.length > 1) {
             const covered = new Set();
             for (const p of nextOrd.parcels) {
               if (!p || !p.barcode) continue;
@@ -3173,42 +3237,112 @@ async function handleApi(req, res, pathname) {
     }
 
     const readSla = (db) => sanitizeSlaConfig(db?.publicPart?.workflowSettings?.sla || DEFAULT_SLA_CONFIG);
+    const readAutoClose = (db) => sanitizeAutoCloseConfig(db?.publicPart?.workflowSettings?.autoClose || DEFAULT_AUTOCLOSE_CONFIG);
+    const readReminders = (db) => sanitizeReminderConfig(db?.publicPart?.workflowSettings?.reminders || DEFAULT_REMINDER_CONFIG);
+    const readStageAccess = (db) => (db?.publicPart?.workflowSettings?.stageAccess && typeof db.publicPart.workflowSettings.stageAccess === 'object' ? db.publicPart.workflowSettings.stageAccess : {});
     const getOrders = (db) => (Array.isArray(db?.publicPart?.orders) ? db.publicPart.orders : []);
-    const sanitizeOrderOut = (ord) => {
+    const sanitizeOrderOut = (ord, stageAccessMap = null) => {
       if (wfRole === 'packer') {
         const s = stripOrderForPacker(ord);
+        const canPostAddr = stageAccessMap && userHasStageKey(user, 'stage_3_post_address', stageAccessMap);
         return {
           ...s,
           phone: '***',
           displayPhone: '***',
-          address: '***',
-          postalCode: '***',
-          postal_code: '***',
+          address: canPostAddr ? (ord.address || '***') : '***',
+          postalCode: canPostAddr ? (ord.postalCode || '***') : '***',
+          postal_code: canPostAddr ? (ord.postal_code || '***') : '***',
         };
       }
       return ord;
     };
+    const computeUnassignedStages = (stageAccessMap = {}) => {
+      const counts = Object.fromEntries(STAGE_ACCESS_KEYS.map((k) => [k, 0]));
+      let allUsers = [];
+      try {
+        allUsers = accounts.listUsers ? accounts.listUsers() : [];
+      } catch { allUsers = []; }
+      for (const u of allUsers) {
+        if (!u || u.disabled) continue;
+        const roleEff = resolveEffectiveWorkflowRole(u);
+        if (roleEff === 'admin') {
+          for (const k of STAGE_ACCESS_KEYS) counts[k] += 1;
+          continue;
+        }
+        const custom = stageAccessMap[u.id] || stageAccessMap[u.uid] || stageAccessMap[String(u.email || '').toLowerCase()];
+        const keys = Array.isArray(custom) ? custom : getDefaultStageAccessForUser(u);
+        for (const k of keys) {
+          if (k in counts) counts[k] += 1;
+        }
+      }
+      return STAGE_ACCESS_KEYS.filter((k) => counts[k] === 0);
+    };
 
-    // ۱) تنظیمات زمان مجاز (SLA)
+    // ۱) تنظیمات گردش‌کار: زمان مجاز (SLA)، بستن خودکار قابل‌تنظیم، یادآوری‌ها و ماتریس دسترسی مرحله‌ای
     if (pathname === '/api/v1/workflow/settings' && req.method === 'GET') {
       const db = readDb();
-      return sendJson(req, res, 200, { ok: true, sla: readSla(db), defaults: DEFAULT_SLA_CONFIG });
+      const stageAccess = readStageAccess(db);
+      return sendJson(req, res, 200, {
+        ok: true,
+        sla: readSla(db),
+        autoClose: {
+          ...readAutoClose(db),
+          envEnabled: process.env.WORKFLOW_AUTOCLOSE === '1',
+        },
+        reminders: readReminders(db),
+        stageAccess: wfRole === 'admin' ? stageAccess : undefined,
+        myStageAccess: Array.from(
+          wfRole === 'admin'
+            ? STAGE_ACCESS_KEYS
+            : (stageAccess[user.uid] || stageAccess[user.id] || stageAccess[String(user.email || '').toLowerCase()] || getDefaultStageAccessForUser(user))
+        ),
+        unassignedStages: wfRole === 'admin' ? computeUnassignedStages(stageAccess) : [],
+        defaults: DEFAULT_SLA_CONFIG,
+      });
     }
     if (pathname === '/api/v1/workflow/settings' && req.method === 'PUT') {
       if (wfRole !== 'admin' && wfRole !== 'accountant') {
         auditLog.append({ event: 'forbidden_403', actor: user.email, role: user.role, target: pathname, ip: clientIp(req) });
-        return sendJson(req, res, 403, { error: 'فقط مدیر یا حسابدار می‌تواند زمان مجاز مراحل را ویرایش کند.' });
+        return sendJson(req, res, 403, { error: 'فقط مدیر یا حسابدار می‌تواند تنظیمات گردش‌کار را ویرایش کند.' });
       }
-      const body = await readJsonBody(req, 16 * 1024);
-      const nextSla = sanitizeSlaConfig(body?.sla || body);
+      const body = await readJsonBody(req, 64 * 1024);
       const prev = readDb();
+      const prevWs = prev?.publicPart?.workflowSettings || {};
+      const nextSla = body?.sla || (!body?.autoClose && !body?.reminders && !body?.stageAccess ? body : null)
+        ? sanitizeSlaConfig(body?.sla || body)
+        : readSla(prev);
+      const nextAutoClose = body?.autoClose && wfRole === 'admin'
+        ? sanitizeAutoCloseConfig({
+            ...readAutoClose(prev),
+            ...body.autoClose,
+            rolloutAt: prevWs?.autoClose?.rolloutAt || Date.now(),
+          })
+        : readAutoClose(prev);
+      const nextReminders = body?.reminders && wfRole === 'admin'
+        ? sanitizeReminderConfig({ ...readReminders(prev), ...body.reminders })
+        : readReminders(prev);
+      let nextStageAccess = readStageAccess(prev);
+      if (body?.stageAccess && typeof body.stageAccess === 'object') {
+        if (wfRole !== 'admin') {
+          return sendJson(req, res, 403, { error: 'فقط مدیر کل می‌تواند دسترسی مراحل کاربران را تغییر دهد.' });
+        }
+        const cleaned = {};
+        for (const [k, list] of Object.entries(body.stageAccess)) {
+          if (!Array.isArray(list)) continue;
+          cleaned[String(k).trim()] = list.filter((s) => STAGE_ACCESS_KEYS.includes(s));
+        }
+        nextStageAccess = cleaned;
+      }
       const next = {
         ...prev,
         publicPart: {
           ...(prev.publicPart || {}),
           workflowSettings: {
-            ...(prev.publicPart?.workflowSettings || {}),
+            ...prevWs,
             sla: nextSla,
+            autoClose: nextAutoClose,
+            reminders: nextReminders,
+            stageAccess: nextStageAccess,
             updatedAt: Date.now(),
             updatedBy: user.email,
           },
@@ -3218,8 +3352,16 @@ async function handleApi(req, res, pathname) {
         updatedBy: user.email,
       };
       writeDbAtomic(next);
-      auditLog.append({ event: 'workflow_sla_update', actor: user.email, role: user.role, ip: clientIp(req), detail: nextSla });
-      return sendJson(req, res, 200, { ok: true, sla: nextSla, rev: next.rev });
+      auditLog.append({ event: 'workflow_settings_update', actor: user.email, role: user.role, ip: clientIp(req), detail: { sla: nextSla, autoClose: nextAutoClose } });
+      return sendJson(req, res, 200, {
+        ok: true,
+        sla: nextSla,
+        autoClose: { ...nextAutoClose, envEnabled: process.env.WORKFLOW_AUTOCLOSE === '1' },
+        reminders: nextReminders,
+        stageAccess: wfRole === 'admin' ? nextStageAccess : undefined,
+        unassignedStages: wfRole === 'admin' ? computeUnassignedStages(nextStageAccess) : [],
+        rev: next.rev,
+      });
     }
 
     // ۲) اعلان‌های عمومی انبار (فقط اطلاعات محصول — بدون نام/شماره/آدرس/مبلغ مشتری)
@@ -3386,17 +3528,19 @@ async function handleApi(req, res, pathname) {
       const db = readDb();
       const ord = getOrders(db).find((o) => o && String(o.id) === orderId);
       if (!ord) return sendJson(req, res, 404, { error: 'سفارش یافت نشد.' });
-      if (!isOrderVisibleToUser(ord, user)) {
+      const stageAccessMap = readStageAccess(db);
+      if (!isOrderVisibleToUser(ord, user, stageAccessMap)) {
         auditLog.append({ event: 'forbidden_403', actor: user.email, role: user.role, target: `wf_order:${orderId}`, ip: clientIp(req) });
         return sendJson(req, res, 403, { error: 'اجازه مشاهده این پرونده را ندارید.' });
       }
       const sla = readSla(db);
       const wf = ensureOrderWorkflow(ord);
-      const safeOrder = sanitizeOrderOut({ ...ord, workflow: wf });
+      const safeOrder = sanitizeOrderOut({ ...ord, workflow: wf }, stageAccessMap);
       return sendJson(req, res, 200, {
         ok: true,
         order: safeOrder,
         workflow: safeOrder.workflow,
+        totals: wfRole === 'packer' ? undefined : computeOrderTotalsServer(ord),
         overdue: computeOverdueInfo({ ...ord, workflow: wf }, sla),
       });
     }
@@ -3411,8 +3555,12 @@ async function handleApi(req, res, pathname) {
       const idx = orders.findIndex((o) => o && String(o.id) === orderId);
       if (idx < 0) return sendJson(req, res, 404, { error: 'سفارش یافت نشد.' });
 
+      const stageAccessMap = readStageAccess(prev);
       const verifiedAtts = workflowAttachments.resolveMetaByIds(body?.attachmentIds, orderId);
-      const resTr = applyWorkflowTransition(orders[idx], body || {}, user, { verifiedAttachments: verifiedAtts });
+      const resTr = applyWorkflowTransition(orders[idx], body || {}, user, {
+        verifiedAttachments: verifiedAtts,
+        stageAccessMap,
+      });
       if (!resTr.ok) {
         if (resTr.status === 403) {
           auditLog.append({ event: 'forbidden_403', actor: user.email, role: user.role, target: `wf_transition:${orderId}:${body?.action}`, ip: clientIp(req) });
@@ -3467,7 +3615,7 @@ async function handleApi(req, res, pathname) {
           preview: resTr.event.note || resTr.event.reason || '',
         });
       } catch { /* خطای رویداد زنده نباید ثبت اصلی را متوقف کند */ }
-      const safeOrder = sanitizeOrderOut(resTr.order);
+      const safeOrder = sanitizeOrderOut(resTr.order, stageAccessMap);
       return sendJson(req, res, 200, {
         ok: true,
         rev: next.rev,
@@ -5476,9 +5624,59 @@ server.listen(PORT, HOST, () => {
   }, BACKUP_CLEANUP_INTERVAL_MS);
   if (typeof cleanupTimer.unref === 'function') cleanupTimer.unref();
 
+  // زمان‌بند ساعتی بستن خودکار سفارش‌ها (پیش‌فرض کاملاً خاموش مگر WORKFLOW_AUTOCLOSE=1)
+  const autoCloseEnabledByEnv = process.env.WORKFLOW_AUTOCLOSE === '1';
+  const runWorkflowAutoCloseCycle = () => {
+    if (!autoCloseEnabledByEnv) return 0;
+    try {
+      const prev = readDb();
+      const orders = Array.isArray(prev?.publicPart?.orders) ? [...prev.publicPart.orders] : [];
+      if (!orders.length) return 0;
+      const acCfg = sanitizeAutoCloseConfig(prev?.publicPart?.workflowSettings?.autoClose || DEFAULT_AUTOCLOSE_CONFIG);
+      if (!acCfg.enabled) return 0;
+      const nowMs = Date.now();
+      let closedCount = 0;
+      for (let i = 0; i < orders.length; i += 1) {
+        const ord = orders[i];
+        if (!isAutoCloseCandidate(ord, acCfg, nowMs)) continue;
+        const r = applyWorkflowTransition(
+          ord,
+          { action: 'auto_close', note: `بستن خودکار پس از ${acCfg.days} روز از ارسال کامل` },
+          { role: 'system', name: 'سیستم', uid: 'system' },
+          { now: nowMs }
+        );
+        if (r.ok) {
+          orders[i] = r.order;
+          closedCount += 1;
+        }
+      }
+      if (closedCount > 0) {
+        const next = {
+          ...prev,
+          publicPart: { ...(prev.publicPart || {}), orders },
+          rev: (prev.rev || 1) + 1,
+          updatedAt: nowMs,
+          updatedBy: 'system',
+        };
+        writeDbAtomic(next);
+        auditLog.append({ event: 'workflow_auto_close', actor: 'سیستم', role: 'system', detail: { closedCount, scope: acCfg.scope, days: acCfg.days } });
+        console.log(`Workflow auto-close: closed ${closedCount} order(s).`);
+      }
+      return closedCount;
+    } catch (err) {
+      console.warn('Workflow auto-close warning:', err?.message || err);
+      return 0;
+    }
+  };
+  if (autoCloseEnabledByEnv) {
+    const acTimer = setInterval(runWorkflowAutoCloseCycle, 3600_000);
+    if (typeof acTimer.unref === 'function') acTimer.unref();
+  }
+
   supervisor.start();
   createBaleOwnerBot({ supervisor, baleLinks }).start();
   console.log(`Emperor Panel Server listening on http://${HOST}:${PORT}`);
+  console.log(`Workflow auto-close env gate: ${autoCloseEnabledByEnv ? 'ENABLED (WORKFLOW_AUTOCLOSE=1)' : 'DISABLED (default off)'}`);
   console.log(`Serving web from: ${WEB_ROOT}`);
   console.log(`Data volume path: ${DATA_DIR}`);
   console.log(`Backup retention policy: ${BACKUP_RETENTION_DAYS} days (max ${BACKUP_MAX_FILES} files)`);
