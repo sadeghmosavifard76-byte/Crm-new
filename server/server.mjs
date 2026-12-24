@@ -5741,8 +5741,11 @@ server.listen(PORT, HOST, () => {
       return 0;
     }
   };
-  const remTimer = setInterval(runWorkflowReminderCycle, 5 * 60_000);
-  if (typeof remTimer.unref === 'function') remTimer.unref();
+  // یادآور تأخیر: پیش‌فرض خاموش. با WORKFLOW_REMINDERS=1 روشن می‌شود (تا سفارش‌های قدیمی سیل اعلان نسازند)
+  if (process.env.WORKFLOW_REMINDERS === '1') {
+    const remTimer = setInterval(runWorkflowReminderCycle, 5 * 60_000);
+    if (typeof remTimer.unref === 'function') remTimer.unref();
+  }
 
   supervisor.start();
   createBaleOwnerBot({ supervisor, baleLinks }).start();
