@@ -85,7 +85,7 @@ export function openOrderRegisterPage(ctx, { linkOrder = null, prefill = null, o
       <div class="wf-v2-grid-3">
         <div class="field">
           <label>تعداد</label>
-          <input class="input ltr" type="number" min="1" step="1" data-ln-f="qty" data-idx="${idx}" value="${esc(ln.qty)}" />
+          <input class="input ltr" type="text" inputmode="numeric" data-numeric="int" data-min="1" data-max="999" data-ln-f="qty" data-idx="${idx}" value="${esc(ln.qty)}" />
         </div>
         <div class="field">
           <label>قیمت واحد (تومان)</label>

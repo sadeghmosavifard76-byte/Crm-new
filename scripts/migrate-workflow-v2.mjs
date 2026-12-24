@@ -16,7 +16,7 @@ const backupConfirmed = args.has('--backup-confirmed');
 const dbArgIdx = process.argv.indexOf('--db');
 const dbPath = dbArgIdx >= 0 && process.argv[dbArgIdx + 1]
   ? path.resolve(process.argv[dbArgIdx + 1])
-  : path.resolve(process.env.DATA_DIR || './data', 'db.json');
+  : path.resolve(process.env.DATA_DIR || path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'server', 'data'), 'db.json');
 
 export function analyzeWorkflowMigration(db, nowMs = Date.now()) {
   const orders = Array.isArray(db?.publicPart?.orders) ? db.publicPart.orders : [];

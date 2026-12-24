@@ -799,11 +799,11 @@ export async function openWorkflowSlaSettingsModal(ctx, { onSaved } = {}) {
               </div>
               <div class="field">
                 <label for="wf-ac-days">تعداد روز پس از ارسال</label>
-                <input class="input ltr" type="number" min="1" max="90" id="wf-ac-days" value="${esc(autoClose.days)}" />
+                <input class="input ltr" type="text" inputmode="numeric" data-numeric="int" data-min="1" data-max="90" id="wf-ac-days" value="${esc(autoClose.days)}" />
               </div>
               <div class="field">
                 <label for="wf-ac-since">تاریخ شروع (فقط برای حالت «تاریخ دلخواه» — شمسی)</label>
-                <input class="input ltr" id="wf-ac-since" value="${esc(autoClose.sinceDate || '')}" placeholder="مثلاً 1405/01/01" />
+                <input class="input ltr" data-jalali-date id="wf-ac-since" value="${esc(autoClose.sinceDate || '')}" placeholder="مثلاً 1405/01/01" />
               </div>
             </div>
           </div>
@@ -811,10 +811,10 @@ export async function openWorkflowSlaSettingsModal(ctx, { onSaved } = {}) {
           <div class="wf-v2-card stack gap-xs">
             <strong>🔔 یادآوری‌ها و ساعات سکوت</strong>
             <div class="wf-v2-grid-2">
-              <div class="field"><label for="wf-rem-app">فاصله یادآوری داخل برنامه (دقیقه)</label><input class="input ltr" type="number" min="5" max="240" id="wf-rem-app" value="${esc(reminders.appIntervalMinutes)}" /></div>
-              <div class="field"><label for="wf-rem-bale">فاصله یادآوری بله (دقیقه)</label><input class="input ltr" type="number" min="10" max="720" id="wf-rem-bale" value="${esc(reminders.baleIntervalMinutes)}" /></div>
-              <div class="field"><label for="wf-rem-qs">شروع ساعت سکوت (تهران)</label><input class="input ltr" type="number" min="0" max="23" id="wf-rem-qs" value="${esc(reminders.quietStartHour)}" /></div>
-              <div class="field"><label for="wf-rem-qe">پایان ساعت سکوت (تهران)</label><input class="input ltr" type="number" min="0" max="23" id="wf-rem-qe" value="${esc(reminders.quietEndHour)}" /></div>
+              <div class="field"><label for="wf-rem-app">فاصله یادآوری داخل برنامه (دقیقه)</label><input class="input ltr" type="text" inputmode="numeric" data-numeric="int" data-min="5" data-max="240" id="wf-rem-app" value="${esc(reminders.appIntervalMinutes)}" /></div>
+              <div class="field"><label for="wf-rem-bale">فاصله یادآوری بله (دقیقه)</label><input class="input ltr" type="text" inputmode="numeric" data-numeric="int" data-min="10" data-max="720" id="wf-rem-bale" value="${esc(reminders.baleIntervalMinutes)}" /></div>
+              <div class="field"><label for="wf-rem-qs">شروع ساعت سکوت (تهران)</label><input class="input ltr" type="text" inputmode="numeric" data-numeric="int" data-min="0" data-max="23" id="wf-rem-qs" value="${esc(reminders.quietStartHour)}" /></div>
+              <div class="field"><label for="wf-rem-qe">پایان ساعت سکوت (تهران)</label><input class="input ltr" type="text" inputmode="numeric" data-numeric="int" data-min="0" data-max="23" id="wf-rem-qe" value="${esc(reminders.quietEndHour)}" /></div>
             </div>
           </div>
 
@@ -859,21 +859,23 @@ export async function openWorkflowSlaSettingsModal(ctx, { onSaved } = {}) {
         e.preventDefault();
         const nextSla = {};
         for (const k of Object.keys(SLA_LABELS)) {
-          nextSla[k] = Number(body.querySelector(`#wf-sla-${k}`)?.value) || DEFAULT_SLA_CONFIG[k];
+          nextSla[k] = parseAmount(body.querySelector(`#wf-sla-${k}`)?.value) || DEFAULT_SLA_CONFIG[k];
         }
         const payload = { sla: nextSla };
         if (isAdmin) {
           payload.autoClose = {
             enabled: Boolean(body.querySelector('#wf-ac-enabled')?.checked),
             scope: body.querySelector('#wf-ac-scope')?.value || 'current_year',
-            days: Number(body.querySelector('#wf-ac-days')?.value) || 7,
+            days: parseAmount(body.querySelector('#wf-ac-days')?.value) || 7,
             sinceDate: body.querySelector('#wf-ac-since')?.value?.trim() || '',
           };
+          const qsRaw = body.querySelector('#wf-rem-qs')?.value;
+          const qeRaw = body.querySelector('#wf-rem-qe')?.value;
           payload.reminders = {
-            appIntervalMinutes: Number(body.querySelector('#wf-rem-app')?.value) || 10,
-            baleIntervalMinutes: Number(body.querySelector('#wf-rem-bale')?.value) || 60,
-            quietStartHour: Number(body.querySelector('#wf-rem-qs')?.value ?? 22),
-            quietEndHour: Number(body.querySelector('#wf-rem-qe')?.value ?? 8),
+            appIntervalMinutes: parseAmount(body.querySelector('#wf-rem-app')?.value) || 10,
+            baleIntervalMinutes: parseAmount(body.querySelector('#wf-rem-bale')?.value) || 60,
+            quietStartHour: qsRaw !== '' && qsRaw != null ? parseAmount(qsRaw) : 22,
+            quietEndHour: qeRaw !== '' && qeRaw != null ? parseAmount(qeRaw) : 8,
           };
           const nextAccess = { ...stageAccess };
           body.querySelectorAll('tr[data-sa-uid]').forEach((row) => {
