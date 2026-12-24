@@ -79,6 +79,7 @@ import {
   userHasStageKey,
   computeOrderTotalsServer,
   isAutoCloseCandidate,
+  isQuietHourTehran,
   deriveWorkflowStage,
   ensureOrderWorkflow,
   computeOverdueInfo,
@@ -5672,6 +5673,76 @@ server.listen(PORT, HOST, () => {
     const acTimer = setInterval(runWorkflowAutoCloseCycle, 3600_000);
     if (typeof acTimer.unref === 'function') acTimer.unref();
   }
+
+  // زمان‌بند یادآوری سفارش‌های تأخیردار (درون‌برنامه‌ای + بله اختیاری با رعایت ساعات سکوت تهران)
+  let lastAppReminderAt = 0;
+  let lastBaleReminderAt = 0;
+  const runWorkflowReminderCycle = async () => {
+    try {
+      const db = readDb();
+      const orders = Array.isArray(db?.publicPart?.orders) ? db.publicPart.orders : [];
+      if (!orders.length) return 0;
+      const slaCfg = sanitizeSlaConfig(db?.publicPart?.workflowSettings?.sla || DEFAULT_SLA_CONFIG);
+      const remCfg = sanitizeReminderConfig(db?.publicPart?.workflowSettings?.reminders || DEFAULT_REMINDER_CONFIG);
+      const nowMs = Date.now();
+      const overdue = [];
+      for (const ord of orders) {
+        if (!ord || ord.archived || ord.status === 'cancelled') continue;
+        const ov = computeOverdueInfo(ord, slaCfg, nowMs);
+        if (ov?.overdue) overdue.push({ ord, ov });
+      }
+      if (!overdue.length) return 0;
+
+      const appCooldownMs = Math.max(5, Number(remCfg.appIntervalMinutes) || 10) * 60_000;
+      if (nowMs - lastAppReminderAt >= appCooldownMs) {
+        lastAppReminderAt = nowMs;
+        const top = overdue[0];
+        try {
+          livePublishWorkflow({
+            id: `wfrem_${nowMs}`,
+            kind: 'overdue_reminder',
+            orderId: top.ord.id,
+            oc: top.ord.oc || top.ord.code || '',
+            stage: top.ov.stage,
+            stageLabel: WORKFLOW_STAGES[top.ov.stage]?.label || top.ov.stage,
+            seller: top.ord.seller || 'نامشخص',
+            sellerUserId: top.ord.sellerUserId || '',
+            broadcast: true,
+            product: top.ord.product || '',
+            reason: `${overdue.length} سفارش از زمان مجاز عبور کرده است`,
+            actor: 'سیستم',
+            actorId: 'system',
+            preview: `یادآوری تأخیر گردش‌کار (${overdue.length} سفارش)`,
+          });
+        } catch { /* خطای انتشار یادآور زنده نباید سرور را متوقف کند */ }
+      }
+
+      const baleToken = String(process.env.SUPERVISOR_BALE_TOKEN || process.env.BALE_BOT_TOKEN || '').trim();
+      const baleChatIds = String(process.env.BALE_WORKFLOW_CHAT_IDS || process.env.BALE_CHAT_IDS || '').split(/[,\s]+/).filter((x) => /^-?\d+$/.test(x));
+      const baleCooldownMs = Math.max(10, Number(remCfg.baleIntervalMinutes) || 60) * 60_000;
+      if (baleToken && baleChatIds.length && !isQuietHourTehran(nowMs, remCfg) && (nowMs - lastBaleReminderAt >= baleCooldownMs)) {
+        lastBaleReminderAt = nowMs;
+        const baleBase = String(process.env.BALE_API_BASE || 'https://tapi.bale.ai').trim().replace(/\/+$/, '');
+        const summary = overdue.slice(0, 5).map(({ ord, ov }) => `• #${ord.oc || ord.code || ord.id} — ${WORKFLOW_STAGES[ov.stage]?.label || ov.stage}`).join('\n');
+        const text = `⏰ یادآوری گردش‌کار سفارش‌ها\n${overdue.length} سفارش از زمان مجاز عبور کرده است:\n${summary}`;
+        for (const chatId of baleChatIds) {
+          try {
+            await fetch(`${baleBase}/bot${baleToken}/sendMessage`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ chat_id: chatId, text: text.slice(0, 3900) }),
+              signal: AbortSignal.timeout(15000),
+            });
+          } catch { /* خطای بله نباید سرور را متوقف کند */ }
+        }
+      }
+      return overdue.length;
+    } catch {
+      return 0;
+    }
+  };
+  const remTimer = setInterval(runWorkflowReminderCycle, 5 * 60_000);
+  if (typeof remTimer.unref === 'function') remTimer.unref();
 
   supervisor.start();
   createBaleOwnerBot({ supervisor, baleLinks }).start();

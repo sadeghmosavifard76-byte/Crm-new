@@ -58,9 +58,17 @@ export function openOrderRegisterPage(ctx, { linkOrder = null, prefill = null, o
   overlay.setAttribute('aria-modal', 'true');
   overlay.setAttribute('aria-label', 'ثبت سفارش جدید');
 
+  const onKeyDown = (ev) => {
+    if (ev.key === 'Escape') {
+      ev.preventDefault();
+      closePage();
+    }
+  };
   const closePage = () => {
+    document.removeEventListener('keydown', onKeyDown);
     overlay.remove();
   };
+  document.addEventListener('keydown', onKeyDown);
 
   const renderLinesHtml = () => lines.map((ln, idx) => `
     <div class="wf-v2-line-row" data-reg-line="${idx}">
@@ -89,7 +97,7 @@ export function openOrderRegisterPage(ctx, { linkOrder = null, prefill = null, o
         </div>
         <div class="field">
           <label>قیمت واحد (تومان)</label>
-          <input class="input ltr" inputmode="numeric" data-ln-f="unitPrice" data-idx="${idx}" value="${ln.unitPrice ? esc(ln.unitPrice) : ''}" placeholder="0" />
+          <input class="input ltr" type="text" inputmode="numeric" data-numeric="int" data-ln-f="unitPrice" data-idx="${idx}" value="${ln.unitPrice ? esc(ln.unitPrice) : ''}" placeholder="0" />
         </div>
         <div class="field">
           <label>تأمین‌کننده (برای انبار)</label>
@@ -157,11 +165,11 @@ export function openOrderRegisterPage(ctx, { linkOrder = null, prefill = null, o
         <div class="wf-v2-grid-3">
           <div class="field">
             <label for="reg-discount">تخفیف (تومان)</label>
-            <input class="input ltr" id="reg-discount" inputmode="numeric" value="0" />
+            <input class="input ltr" id="reg-discount" type="text" inputmode="numeric" data-numeric="int" value="0" />
           </div>
           <div class="field">
             <label for="reg-paid">مبلغ پرداخت‌شده / بیعانه (تومان)</label>
-            <input class="input ltr" id="reg-paid" inputmode="numeric" value="${esc(linkOrder?.amount || '')}" placeholder="0" />
+            <input class="input ltr" id="reg-paid" type="text" inputmode="numeric" data-numeric="int" value="${esc(linkOrder?.amount || '')}" placeholder="0" />
           </div>
           <div class="field">
             <label for="reg-pay-method">روش پرداخت</label>
@@ -211,6 +219,10 @@ export function openOrderRegisterPage(ctx, { linkOrder = null, prefill = null, o
   `;
 
   document.body.appendChild(overlay);
+  const wireNumeric = () => {
+    import('../ui/numericInput.js').then((m) => m.enhanceNumericInputs(overlay)).catch(() => {});
+  };
+  wireNumeric();
 
   const linesWrap = overlay.querySelector('#reg-lines-wrap');
   const discountEl = overlay.querySelector('#reg-discount');
@@ -239,7 +251,7 @@ export function openOrderRegisterPage(ctx, { linkOrder = null, prefill = null, o
         const idx = Number(inp.dataset.idx);
         const f = inp.dataset.lnF;
         if (!lines[idx]) return;
-        lines[idx][f] = f === 'unitPrice' ? parseAmount(inp.value) : (f === 'qty' ? Math.max(1, Number(inp.value) || 1) : inp.value);
+        lines[idx][f] = f === 'unitPrice' ? parseAmount(inp.value) : (f === 'qty' ? Math.max(1, parseAmount(inp.value) || 1) : inp.value);
         if (f === 'unitPrice' || f === 'qty') updateSummary();
       });
     });
@@ -250,6 +262,7 @@ export function openOrderRegisterPage(ctx, { linkOrder = null, prefill = null, o
           lines.splice(idx, 1);
           linesWrap.innerHTML = renderLinesHtml();
           bindLineInputs();
+          wireNumeric();
           updateSummary();
         }
       });
@@ -269,6 +282,7 @@ export function openOrderRegisterPage(ctx, { linkOrder = null, prefill = null, o
     });
     linesWrap.innerHTML = renderLinesHtml();
     bindLineInputs();
+    wireNumeric();
     updateSummary();
   });
 
@@ -295,8 +309,11 @@ export function openOrderRegisterPage(ctx, { linkOrder = null, prefill = null, o
   overlay.querySelector('#reg-close-btn').addEventListener('click', closePage);
   overlay.querySelector('#reg-cancel-btn').addEventListener('click', closePage);
 
+  let isSubmitting = false;
+  let submittedDone = false;
   overlay.querySelector('#reg-order-form').addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (isSubmitting || submittedDone || !overlay.isConnected) return;
     const customerName = nameEl.value.trim();
     const phone = phoneEl.value.trim();
     const city = cityEl.value.trim();
@@ -305,10 +322,27 @@ export function openOrderRegisterPage(ctx, { linkOrder = null, prefill = null, o
       showToast('نام، شماره تماس و شهر مشتری الزامی است.', 'warn');
       return;
     }
+    const canonPhone = toCanonicalPhone(phone);
+    if (!canonPhone || canonPhone.length < 10) {
+      showToast('شماره موبایل / تلفن مشتری معتبر نیست.', 'warn');
+      phoneEl.focus();
+      return;
+    }
     if (!validLines.length) {
       showToast('حداقل یک کالا وارد کنید.', 'warn');
       return;
     }
+    const isNeg = (raw) => /^-/.test(String(raw || '').trim());
+    if (isNeg(discountEl.value) || isNeg(paidEl.value)) {
+      showToast('مبلغ پرداختی یا تخفیف نمی‌تواند منفی باشد.', 'warn');
+      return;
+    }
+    const hasNegLine = Array.from(linesWrap.querySelectorAll('[data-ln-f="unitPrice"]')).some((el) => isNeg(el.value));
+    if (hasNegLine) {
+      showToast('قیمت کالا نمی‌تواند منفی باشد.', 'warn');
+      return;
+    }
+    isSubmitting = true;
     const totals = calcTotals(validLines, parseAmount(discountEl.value), parseAmount(paidEl.value));
     const holdForDeposit = Boolean(holdEl.checked);
     const nowTs = Date.now();
@@ -415,11 +449,13 @@ export function openOrderRegisterPage(ctx, { linkOrder = null, prefill = null, o
         }
       }
 
+      submittedDone = true;
       showToast(holdForDeposit ? 'سفارش در وضعیت «منتظر تسویه» ثبت شد ✔' : 'سفارش ثبت شد و به انبار ارسال گردید ✔', 'ok');
       closePage();
       onSaved?.(orderObj);
     } finally {
       hideBusy();
+      isSubmitting = false;
       submitBtn.disabled = false;
     }
   });
