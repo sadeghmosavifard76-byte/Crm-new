@@ -148,13 +148,23 @@ export async function openOrderWorkflowModal(ctx, orderId, { onUpdated } = {}) {
     if (st === 'ready_to_pack') return 3;
     return 4; // shipped_awaiting_close | closed
   })();
+  const stepIcons = {
+    0: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
+    1: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>',
+    2: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="8" y1="6" x2="16" y2="6"/><line x1="8" y1="10" x2="16" y2="10"/><line x1="8" y1="14" x2="12" y2="14"/></svg>',
+    3: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>',
+  };
   const stepperNodes = [
-    { idx: 0, label: '۰. ثبت سفارش' },
-    { idx: 1, label: '۱. بررسی انبار' },
-    { idx: 2, label: '۲. تأیید مالی' },
-    { idx: 3, label: '۳. بسته‌بندی و ارسال' },
+    { idx: 0, label: 'ثبت سفارش' },
+    { idx: 1, label: 'انبار' },
+    { idx: 2, label: 'حسابداری' },
+    { idx: 3, label: 'ارسال' },
   ];
   const stage4Active = wf.stage === 'shipped_awaiting_close' || wf.stage === 'closed';
+  const wfIconBack = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>';
+  const wfIconUser = '<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zm0 2c-4.4 0-8 2.2-8 5v1h16v-1c0-2.8-3.6-5-8-5z"/></svg>';
+  const wfIconCart = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.7 13.4a2 2 0 0 0 2 1.6h9.7a2 2 0 0 0 2-1.6L23 6H6"/></svg>';
+  const wfIconBag = '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>';
 
   const rawPhone = String(ord.displayPhone || ord.phone || '').trim();
   const phoneMasked = isPacker || !rawPhone || rawPhone === '***';
@@ -169,88 +179,234 @@ export async function openOrderWorkflowModal(ctx, orderId, { onUpdated } = {}) {
   const broadcastPhotos = Array.isArray(wf.broadcast?.photos) ? wf.broadcast.photos : [];
   const events = Array.isArray(wf.events) ? [...wf.events].reverse() : [];
   const pendingTr = wf.takeoverRequest?.status === 'pending' ? wf.takeoverRequest : null;
+  const dotCls = overdue.overdue ? 'is-bad' : (stage4Active ? '' : 'is-warn');
+  const receiptAtts = !isPacker
+    ? events.flatMap((ev) => (Array.isArray(ev.attachments) ? ev.attachments : [])).filter((att) => att && att.kind === 'payment_receipt' && att.mime?.startsWith('image/'))
+    : [];
+  const buyCostNum = Number(ord.buyCost || 0) || 0;
+  const postageNum = Number(ord.postageCost ?? wf.freightInfo?.postageCost ?? 0) || 0;
+  const platformFeeNum = Number(ord.platformFee || 0) || 0;
+  const discountPct = totals && totals.subtotal > 0 && totals.discount > 0
+    ? Math.round((totals.discount / totals.subtotal) * 100)
+    : 0;
+  const platformPct = totals && totals.subtotal > 0 && platformFeeNum > 0
+    ? Math.round((platformFeeNum / totals.subtotal) * 100)
+    : 0;
+  const orderNoteText = String(ord.notes || ord.note || '').trim();
+  const isEditingStage = wf.stage === 'with_seller' || wf.stage === 'awaiting_seller_reply';
+  const createdTimeLabel = ord.jalaliDate || (ord.createdAt ? formatEventTimeFa(ord.createdAt) : '—');
+  const headerTitle = wf.stage === 'awaiting_warehouse' ? 'پرونده سفارش' : 'پرونده سفارش مشتری';
 
   openDialog({
-    title: `📋 پرونده سفارش #${formatCodeFa(ord.oc || ord.code)} · ${ord.product || ''}`,
+    title: `${headerTitle} #${formatCodeFa(ord.oc || ord.code)}`,
+    hideDefaultHeader: true,
     html: `
-      <div class="stack wf-modal">
-        <div class="wf-v2-card">
-          <div class="toolbar justify-between">
-            <div class="toolbar gap-xs wrap">
-              <span class="pill pill-${esc(stageMeta.tone)}">${esc(stageMeta.label)}</span>
-              ${overdue.overdue ? `<span class="pill pill-bad">⏰ تأخیر (${formatDurationHoursFa(overdue.ageHours)})</span>` : `<span class="pill pill-muted">مدت در مرحله: ${formatDurationHoursFa(overdue.ageHours)}</span>`}
-              <span class="pill pill-muted">نسخه ${faNumber(wf.wfVersion || 1)}</span>
-            </div>
-            <span class="small muted">مسئول: <strong>${esc(ord.seller || 'نامشخص')}</strong></span>
+      <div class="wf-modal-shell wf-modal">
+        <header class="wf-l-header">
+          <span class="wf-l-status-pill"><span class="wf-l-status-dot ${dotCls}"></span>${esc(stageMeta.label)}</span>
+          <div class="wf-l-header-center">
+            <h2 class="wf-v2-header-title">${esc(headerTitle)}</h2>
+            <div class="wf-v2-header-sub">شماره سفارش : ${formatCodeFa(ord.oc || ord.code)}</div>
           </div>
-          <div class="wf-stepper-4" aria-label="نوار مراحل سفارش">
+          <button type="button" class="wf-l-back-btn" id="wf-hdr-close" aria-label="بستن">${wfIconBack}</button>
+        </header>
+
+        <div class="wf-modal-pad">
+          <div class="wf-l-summary ${isEditingStage ? 'is-triple' : ''}">
+            <div class="wf-l-cust-cell">
+              <span class="wf-l-avatar" aria-hidden="true">${wfIconUser}</span>
+              <div class="wf-l-cust-meta">
+                <span class="wf-l-cust-name">${esc(ord.customerName || 'مشتری')}</span>
+                <span class="wf-l-cust-phone">${phoneMasked ? esc(ord.city || '—') : esc(rawPhone)}</span>
+              </div>
+            </div>
+            ${isEditingStage ? `
+              <span class="wf-l-divider wf-l-mid-hide" aria-hidden="true"></span>
+              <div class="wf-l-total-text wf-l-mid-hide">
+                <span class="wf-l-total-lbl">تاریخ ثبت</span>
+                <span class="small"><strong>${esc(createdTimeLabel)}</strong></span>
+              </div>
+            ` : ''}
+            <span class="wf-l-divider" aria-hidden="true"></span>
+            <div class="wf-l-total-cell">
+              <div class="wf-l-total-text">
+                ${!isPacker && totals
+                  ? `<span class="wf-l-total-lbl">مبلغ کل</span><span class="wf-l-total-val">${formatToman(totals.finalAmount).replace(/\s*تومان$/, '')}</span><span class="wf-l-total-unit">تومان</span>`
+                  : `<span class="wf-l-total-lbl">شهر مقصد</span><span class="wf-l-total-val">${esc(ord.city || '—')}</span><span class="wf-l-total-unit">مسئول: ${esc(ord.seller || 'نامشخص')}</span>`}
+              </div>
+              <span class="wf-l-icon-brown" aria-hidden="true">${wfIconCart}</span>
+            </div>
+          </div>
+
+          <div class="wf-l-stepper" aria-label="نوار مراحل سفارش">
             ${stepperNodes.map((n) => {
               const cls = stepIdx > n.idx ? 'is-done' : (stepIdx === n.idx ? 'is-active' : '');
-              return `<div class="wf-step-node ${cls}">${stepIdx > n.idx ? '✓ ' : ''}${esc(n.label)}</div>`;
+              return `<div class="wf-l-step ${cls}">
+                <span class="wf-l-step-circle">${stepIcons[n.idx]}${stepIdx > n.idx ? '<span class="wf-l-step-check">✓</span>' : ''}</span>
+                <span class="wf-l-step-label">${esc(n.label)}</span>
+              </div>`;
             }).join('')}
           </div>
+
           <div class="wf-stage4-strip ${stage4Active ? 'is-active' : ''}">
             <span><strong>مرحله ۴ (جداگانه):</strong> پیگیری پس از فروش ${wf.stage === 'closed' ? '· بسته‌شده' : (wf.stage === 'shipped_awaiting_close' ? '· فعال' : '· پس از ارسال')}</span>
-            ${wf.after_sales?.rating ? `<span>امتیاز: ${'★'.repeat(wf.after_sales.rating)}</span>` : ''}
+            <span>${overdue.overdue ? `⏰ تأخیر (${formatDurationHoursFa(overdue.ageHours)})` : `مدت: ${formatDurationHoursFa(overdue.ageHours)}`}</span>
           </div>
           ${(() => {
             const wfLines = deriveOrderLines(ord);
-            const wfQty = wfLines.reduce((s, l) => s + Math.max(1, Number(l.qty) || 1), 0);
             return `
-              <div class="order-meta mt-1">
-                <span><strong>محصول:</strong> ${esc(ord.product || '—')}</span>
-                <span><strong>رنگ / سایز:</strong> ${esc(formatOrderColorSizeSummary(ord))}</span>
-                <span><strong>تعداد:</strong> ${faNumber(wfQty)}</span>
-                <span><strong>مشتری:</strong> ${esc(ord.customerName || '—')}</span>
-                <span><strong>شهر:</strong> ${esc(ord.city || '—')}</span>
-              </div>
-              ${!isPacker && totals ? `
-                <div class="wf-v2-summary-grid mt-1">
-                  <div class="wf-v2-summary-item"><span class="lbl">جمع اقلام</span><span class="val">${formatToman(totals.subtotal)}</span></div>
-                  <div class="wf-v2-summary-item"><span class="lbl">تخفیف</span><span class="val">${formatToman(totals.discount)}</span></div>
-                  <div class="wf-v2-summary-item"><span class="lbl">مبلغ نهایی</span><span class="val">${formatToman(totals.finalAmount)}</span></div>
-                  <div class="wf-v2-summary-item"><span class="lbl">پرداخت‌شده</span><span class="val">${formatToman(totals.paid)}</span></div>
-                  <div class="wf-v2-summary-item is-remaining"><span class="lbl">مانده</span><span class="val">${formatToman(totals.remaining)}</span></div>
+              <section class="wf-l-section">
+                <div class="wf-l-section-head">
+                  <span class="wf-l-section-title">🛍️ محصولات سفارش (${faNumber(wfLines.length || 1)})</span>
+                  <span class="small">نسخه ${faNumber(wf.wfVersion || 1)}</span>
                 </div>
-              ` : ''}
-              ${wfLines.length > 0
-                ? `<div class="stack gap-xs small mt-1">
-                     ${wfLines.map((ln) => {
-                       const cs = [ln.color || '', ln.size ? `سایز ${faNumber(ln.size)}` : ''].filter(Boolean).join(' / ');
-                       const supTxt = ln.supplier ? ` · تأمین‌کننده: <strong>${esc(ln.supplier)}</strong>` : '';
-                       const noteTxt = ln.note ? ` · یادداشت: ${esc(ln.note)}` : '';
-                       return `<div>• ${esc(ln.name)}${cs ? ` <span class="muted">(${esc(cs)})</span>` : ''} × ${faNumber(ln.qty)}${supTxt}${noteTxt}</div>`;
-                     }).join('')}
-                   </div>`
-                : ''}
+                <div class="wf-l-section-body">
+                  ${wfLines.map((ln) => {
+                    const cs = [ln.color || '', ln.size ? `سایز ${faNumber(ln.size)}` : ''].filter(Boolean).join(' | ');
+                    return `<div class="wf-l-prod-row">
+                      <div class="wf-l-prod-top">
+                        <div class="wf-l-prod-thumb" aria-hidden="true">${wfIconBag}</div>
+                        <div class="wf-l-prod-info">
+                          <strong>${esc(ln.name || ord.product || '—')}</strong>
+                          <span class="small muted">${esc(cs || '—')}</span>
+                          ${ln.supplier ? `<span class="small">تأمین‌کننده: <strong>${esc(ln.supplier)}</strong></span>` : ''}
+                          ${ln.note ? `<span class="small muted">یادداشت: ${esc(ln.note)}</span>` : ''}
+                        </div>
+                        <div class="wf-l-prod-qty-big">
+                          <div class="lbl">تعداد</div>
+                          <div class="num">${faNumber(ln.qty)}</div>
+                          <div class="lbl">عدد</div>
+                        </div>
+                      </div>
+                    </div>`;
+                  }).join('')}
+                  ${wf.rejectReason ? `<div class="wf-alert-line">⚠️ <strong>علت ارجاع:</strong> ${esc(wf.rejectReason)}</div>` : ''}
+                  ${wf.followUpDate ? `<div class="wf-alert-line">📅 <strong>تاریخ پیگیری:</strong> ${esc(wf.followUpDate)}</div>` : ''}
+                  ${wf.returnTo ? `<div class="small muted">↩ پس از پاسخ فروشنده، پرونده مستقیم به <strong>${esc(WORKFLOW_STAGES[wf.returnTo]?.label || wf.returnTo)}</strong> برمی‌گردد.</div>` : ''}
+                </div>
+              </section>
             `;
           })()}
-          ${wf.rejectReason ? `<div class="wf-alert-line mt-1">⚠️ <strong>علت ارجاع:</strong> ${esc(wf.rejectReason)}</div>` : ''}
-          ${wf.followUpDate ? `<div class="wf-alert-line mt-1">📅 <strong>تاریخ پیگیری:</strong> ${esc(wf.followUpDate)}</div>` : ''}
-          ${wf.returnTo ? `<div class="small muted mt-1">↩ پس از پاسخ فروشنده، پرونده مستقیم به <strong>${esc(WORKFLOW_STAGES[wf.returnTo]?.label || wf.returnTo)}</strong> برمی‌گردد.</div>` : ''}
-        </div>
+
+          ${!isPacker && totals ? `
+            <section class="wf-l-section">
+              <div class="wf-l-section-head">
+                <span class="wf-l-section-title">🧮 جزئیات مالی</span>
+                ${ord.payMethod ? `<span class="small">${esc(ord.payMethod)}</span>` : ''}
+              </div>
+              <div class="wf-l-section-body">
+                <div class="wf-l-fin-grid">
+                  <div class="wf-l-fin-cell">
+                    <span class="lbl">قیمت خرید</span>
+                    <span class="val">${buyCostNum > 0 ? formatToman(buyCostNum).replace(/\s*تومان$/, '') : '—'}</span>
+                    <span class="sub">${buyCostNum > 0 ? 'تومان' : 'ثبت نشده'}</span>
+                  </div>
+                  <div class="wf-l-fin-cell">
+                    <span class="lbl">تخفیف</span>
+                    <span class="val">${formatToman(totals.discount).replace(/\s*تومان$/, '')}</span>
+                    <span class="sub">${discountPct > 0 ? `(${faNumber(discountPct)}٪) تومان` : 'تومان'}</span>
+                  </div>
+                  <div class="wf-l-fin-cell">
+                    <span class="lbl">قیمت فروش</span>
+                    <span class="val">${formatToman(totals.subtotal).replace(/\s*تومان$/, '')}</span>
+                    <span class="sub">تومان</span>
+                  </div>
+                  <div class="wf-l-fin-cell is-final">
+                    <span class="lbl">💰 مبلغ نهایی</span>
+                    <span class="val">${formatToman(totals.finalAmount).replace(/\s*تومان$/, '')}</span>
+                    <span class="sub">تومان</span>
+                  </div>
+                  <div class="wf-l-fin-cell">
+                    <span class="lbl">🚚 هزینه ارسال</span>
+                    <span class="val">${formatToman(postageNum).replace(/\s*تومان$/, '')}</span>
+                    <span class="sub">تومان</span>
+                  </div>
+                  ${platformFeeNum > 0 ? `
+                    <div class="wf-l-fin-cell">
+                      <span class="lbl">سهم پلتفرم</span>
+                      <span class="val">${formatToman(platformFeeNum).replace(/\s*تومان$/, '')}</span>
+                      <span class="sub">${platformPct > 0 ? `(${faNumber(platformPct)}٪) تومان` : 'تومان'}</span>
+                    </div>
+                  ` : `
+                    <div class="wf-l-fin-cell ${totals.remaining > 0 ? 'is-remaining' : ''}">
+                      <span class="lbl">مانده حساب</span>
+                      <span class="val">${formatToman(totals.remaining).replace(/\s*تومان$/, '')}</span>
+                      <span class="sub">تومان</span>
+                    </div>
+                  `}
+                </div>
+              </div>
+            </section>
+
+            <section class="wf-l-section">
+              <div class="wf-l-section-head">
+                <span class="wf-l-section-title">🖼️ تصویر رسید مشتری</span>
+                <span class="small">${receiptAtts.length ? `${faNumber(receiptAtts.length)} تصویر` : 'بدون رسید'}</span>
+              </div>
+              <div class="wf-l-section-body">
+                <div class="wf-l-rcpt-split">
+                  <div class="wf-l-pay-list">
+                    <span class="wf-l-pay-head">💳 پرداختی‌های مشتری</span>
+                    <div class="wf-l-pay-row">
+                      <span class="method">${esc(ord.payMethod || 'پرداخت ثبت‌شده')}</span>
+                      <span class="amt">${formatToman(totals.paid)}</span>
+                    </div>
+                    ${totals.remaining > 0 ? `
+                      <div class="wf-l-pay-row is-due">
+                        <span class="method">مانده تسویه‌نشده</span>
+                        <span class="amt">${formatToman(totals.remaining)}</span>
+                      </div>
+                    ` : `
+                      <div class="wf-l-pay-row">
+                        <span class="method">وضعیت تسویه</span>
+                        <span class="wf-l-sat-pill">تسویه کامل</span>
+                      </div>
+                    `}
+                  </div>
+                  <div class="wf-l-rcpt-gallery">
+                    ${receiptAtts.length
+                      ? receiptAtts.slice(0, 2).map((att) => `<div class="wf-l-rcpt-preview"><img data-wf-img="${esc(att.url)}" alt="${esc(att.fileName || 'رسید پرداخت')}" /><span class="small muted">${esc(att.fileName || 'رسید پرداخت')}</span></div>`).join('')
+                      : '<div class="wf-l-rcpt-preview"><span class="small muted">تصویر رسیدی ضمیمه نشده است</span></div>'}
+                  </div>
+                </div>
+              </div>
+            </section>
+          ` : ''}
+
+          ${orderNoteText ? `
+            <section class="wf-l-section">
+              <div class="wf-l-section-head"><span class="wf-l-section-title">✏️ توضیحات</span></div>
+              <div class="wf-l-section-body">
+                <div class="wf-l-note-box">${esc(orderNoteText)}</div>
+              </div>
+            </section>
+          ` : ''}
 
         ${canReleaseHold ? `
-          <div class="wf-v2-card stack gap-xs">
-            <strong>⏳ سفارش در وضعیت «کنارگذاشته / منتظر تسویه» است</strong>
-            <p class="small muted">پس از تسویه کامل یا آماده شدن برای بررسی موجودی، آن را به صف انبار ارسال کنید.</p>
-            <div><button type="button" class="wf-v2-btn-leather" data-wf-act="release_deposit_hold">✓ تسویه شد → ارسال به بررسی انبار</button></div>
-          </div>
+          <section class="wf-l-section">
+            <div class="wf-l-section-head"><span class="wf-l-section-title">⏳ اقدام مورد نیاز شما</span></div>
+            <div class="wf-l-section-body">
+              <div class="wf-l-prompt-strip"><span class="wf-l-prompt-ico">⏳</span><span>سفارش در وضعیت «کنارگذاشته / منتظر تسویه» است.</span></div>
+              <div><button type="button" class="wf-v2-btn-leather" data-wf-act="release_deposit_hold">✓ تسویه شد → ارسال به بررسی انبار</button></div>
+            </div>
+          </section>
         ` : ''}
 
         ${canAccVerify ? `
-          <div class="wf-v2-card stack gap-xs">
-            <strong>🧾 مرحله ۲: بررسی و تأیید مالی اولیه</strong>
-            <p class="small muted">انبار موجودی را تأیید کرده است. پس از بررسی رسیدها و مانده، اجازه بسته‌بندی و ارسال صادر می‌شود.</p>
-            <div class="field">
-              <label for="wf-acc-verify-note">توضیح (در صورت برگشت به فروشنده الزامی است)</label>
-              <input class="input" id="wf-acc-verify-note" placeholder="مثلاً رسید ناقص است یا مانده تسویه نشده..." />
+          <section class="wf-l-section">
+            <div class="wf-l-section-head"><span class="wf-l-section-title">🧾 اقدام مورد نیاز شما — تأیید مالی</span></div>
+            <div class="wf-l-section-body">
+              <div class="wf-l-prompt-strip"><span class="wf-l-prompt-ico">🧾</span><span>موجودی تأیید شده است؛ رسیدها و مانده را بررسی کنید.</span></div>
+              <div class="field">
+                <label for="wf-acc-verify-note">توضیح (در صورت برگشت به فروشنده الزامی است)</label>
+                <input class="input" id="wf-acc-verify-note" placeholder="مثلاً رسید ناقص است یا مانده تسویه نشده..." />
+              </div>
+              <div class="toolbar gap-xs wrap">
+                <button type="button" class="wf-v2-btn-leather" data-wf-act="accountant_verify_order">✓ تأیید مالی → صف بسته‌بندی</button>
+                <button type="button" class="wf-l-btn-cream" data-wf-act="accountant_return">↩ برگشت به فروشنده</button>
+              </div>
             </div>
-            <div class="toolbar gap-xs wrap">
-              <button type="button" class="wf-v2-btn-leather" data-wf-act="accountant_verify_order">✓ تأیید مالی → صف بسته‌بندی و ارسال</button>
-              <button type="button" class="btn btn-sm btn-danger" data-wf-act="accountant_return">↩ برگشت به فروشنده</button>
-            </div>
-          </div>
+          </section>
         ` : ''}
 
         ${pendingTr && isAdminOrAcc ? `
@@ -280,77 +436,82 @@ export async function openOrderWorkflowModal(ctx, orderId, { onUpdated } = {}) {
         ` : ''}
 
         ${canWarehouseAct ? `
-          <div class="panel pad-sm stack gap-sm">
-            <strong>🏭 اقدام انبار / مسئول بسته‌بندی</strong>
-            <div class="form-grid-2">
-              <div class="field">
-                <label for="wf-wh-reason">دلیل مشکل / موضوع</label>
-                <select class="select" id="wf-wh-reason">
-                  ${WORKFLOW_REJECT_REASONS.map((r) => `<option value="${esc(r)}">${esc(r)}</option>`).join('')}
-                </select>
+          <section class="wf-l-section">
+            <div class="wf-l-section-head"><span class="wf-l-section-title">🏭 اقدام مورد نیاز شما — انبار</span></div>
+            <div class="wf-l-section-body">
+              <div class="wf-l-prompt-strip"><span class="wf-l-prompt-ico">🔍</span><span>موجودی و مشخصات اقلام سفارش را بررسی کنید.</span></div>
+              <div class="form-grid-2">
+                <div class="field">
+                  <label for="wf-wh-reason">دلیل مشکل / موضوع</label>
+                  <select class="select" id="wf-wh-reason">
+                    ${WORKFLOW_REJECT_REASONS.map((r) => `<option value="${esc(r)}">${esc(r)}</option>`).join('')}
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="wf-wh-followup">تاریخ پیگیری (اختیاری - شمسی)</label>
+                  <input class="input ltr" id="wf-wh-followup" placeholder="مثلاً 1405/10/15" / data-jalali-date>
+                </div>
               </div>
               <div class="field">
-                <label for="wf-wh-followup">تاریخ پیگیری (اختیاری - شمسی)</label>
-                <input class="input ltr" id="wf-wh-followup" placeholder="مثلاً 1405/10/15" / data-jalali-date>
+                <label for="wf-wh-note">توضیحات انباردار</label>
+                <textarea class="textarea" id="wf-wh-note" rows="2" placeholder="در صورت کمبود یا مغایرت، توضیح دهید..."></textarea>
+              </div>
+              <div class="field">
+                <label for="wf-wh-photo">عکس محصول (اختیاری — برای فروشنده‌ها نمایش داده می‌شود)</label>
+                <input class="input" type="file" id="wf-wh-photo" accept="image/jpeg,image/png,image/webp" multiple />
+              </div>
+              <div class="toolbar gap-xs wrap">
+                ${['awaiting_warehouse', 'awaiting_warehouse_recheck'].includes(wf.stage)
+                  ? '<button type="button" class="wf-v2-btn-leather" data-wf-act="warehouse_approve">✓ تأیید موجودی → حسابدار</button>'
+                  : ''}
+                <button type="button" class="wf-l-btn-cream" data-wf-act="warehouse_reject">↩ رد و بازگشت به فروشنده</button>
+                <button type="button" class="btn btn-sm btn-gold" data-wf-act="warehouse_note">📝 یادداشت / تأخیر</button>
               </div>
             </div>
-            <div class="field">
-              <label for="wf-wh-note">توضیح انبار (برای رد یا یادداشت الزامی)</label>
-              <textarea class="textarea" id="wf-wh-note" rows="2" placeholder="شرح وضعیت کالا یا زمان ارسال بعدی..."></textarea>
-            </div>
-            <div class="field">
-              <label for="wf-wh-photo">عکس محصول (اختیاری — برای همه فروشنده‌ها نمایش داده می‌شود)</label>
-              <input class="input" type="file" id="wf-wh-photo" accept="image/jpeg,image/png,image/webp" multiple />
-            </div>
-            <div class="toolbar gap-xs wrap">
-              ${['awaiting_warehouse', 'awaiting_warehouse_recheck'].includes(wf.stage)
-                ? '<button type="button" class="btn btn-sm btn-primary" data-wf-act="warehouse_approve">✓ تأیید کالا → در انتظار تأیید مالی</button>'
-                : ''}
-              <button type="button" class="btn btn-sm btn-danger" data-wf-act="warehouse_reject">✕ عدم تأیید → نزد فروشنده</button>
-              <button type="button" class="btn btn-sm btn-gold" data-wf-act="warehouse_note">📝 یادداشت / تأخیر</button>
-            </div>
-          </div>
+          </section>
         ` : ''}
 
         ${canDispatch ? `
-          <div class="panel pad-sm stack gap-sm">
-            <strong>🚚 ثبت ارسال و بارنامه</strong>
-            <div class="form-grid-2">
-              <div class="field">
-                <label for="wf-dp-carrier">شرکت ارسال</label>
-                <select class="select" id="wf-dp-carrier">${buildCarrierOptionsHtml(ord.carrierId || 'post', customCarriers)}</select>
+          <section class="wf-l-section">
+            <div class="wf-l-section-head"><span class="wf-l-section-title">🚚 اطلاعات ارسال و بارنامه</span></div>
+            <div class="wf-l-section-body">
+              <div class="form-grid-2">
+                <div class="field">
+                  <label for="wf-dp-carrier">شرکت ارسال</label>
+                  <select class="select" id="wf-dp-carrier">${buildCarrierOptionsHtml(ord.carrierId || 'post', customCarriers)}</select>
+                </div>
+                <div class="field">
+                  <label for="wf-dp-barcode">بارکد مرسوله / رهگیری</label>
+                  <input class="input ltr mono" id="wf-dp-barcode" value="${esc(ord.barcode || ord.parcel?.barcode || '')}" placeholder="کد رهگیری مرسوله" />
+                </div>
+                <div class="field">
+                  <label for="wf-dp-freight">نام باربری (اختیاری)</label>
+                  <input class="input" id="wf-dp-freight" placeholder="مثلاً باربری نمونه" />
+                </div>
+                <div class="field">
+                  <label for="wf-dp-waybill">شماره بارنامه</label>
+                  <input class="input ltr mono" id="wf-dp-waybill" placeholder="شماره بارنامه" />
+                </div>
+                <div class="field">
+                  <label for="wf-dp-postage">هزینه ارسال (تومان — خالی = بدون تغییر)</label>
+                  <input class="input ltr" id="wf-dp-postage" inputmode="numeric" placeholder="مثلاً 85000" />
+                </div>
               </div>
-              <div class="field">
-                <label for="wf-dp-barcode">کد رهگیری پستی / تیپاکس</label>
-                <input class="input ltr mono" id="wf-dp-barcode" value="${esc(ord.barcode || ord.parcel?.barcode || '')}" placeholder="کد رهگیری مرسوله" />
+              <div class="form-grid-2">
+                <div class="field">
+                  <label for="wf-dp-receipt">تصویر رسید بارنامه / تحویل</label>
+                  <input class="input" type="file" id="wf-dp-receipt" accept="image/jpeg,image/png,image/webp,application/pdf" multiple />
+                </div>
+                <div class="field">
+                  <label for="wf-dp-invoice">فاکتور فروش و خرید</label>
+                  <input class="input" type="file" id="wf-dp-invoice" accept="image/jpeg,image/png,image/webp,application/pdf" multiple />
+                </div>
               </div>
-              <div class="field">
-                <label for="wf-dp-freight">نام باربری (در صورت ارسال با باربری)</label>
-                <input class="input" id="wf-dp-freight" placeholder="مثلاً باربری نمونه" />
-              </div>
-              <div class="field">
-                <label for="wf-dp-waybill">شماره بارنامه</label>
-                <input class="input ltr mono" id="wf-dp-waybill" placeholder="شماره بارنامه" />
-              </div>
-              <div class="field">
-                <label for="wf-dp-postage">هزینه پست / ارسال (تومان — خالی = بدون تغییر)</label>
-                <input class="input ltr" id="wf-dp-postage" inputmode="numeric" placeholder="مثلاً 85000" />
+              <div class="toolbar justify-end">
+                <button type="button" class="wf-v2-btn-leather" data-wf-act="dispatch_ship">📮 ثبت نهایی ارسال</button>
               </div>
             </div>
-            <div class="form-grid-2">
-              <div class="field">
-                <label for="wf-dp-receipt">تصویر رسید بارنامه / تحویل (اختیاری)</label>
-                <input class="input" type="file" id="wf-dp-receipt" accept="image/jpeg,image/png,image/webp,application/pdf" multiple />
-              </div>
-              <div class="field">
-                <label for="wf-dp-invoice">فاکتور فروش و خرید (اختیاری)</label>
-                <input class="input" type="file" id="wf-dp-invoice" accept="image/jpeg,image/png,image/webp,application/pdf" multiple />
-              </div>
-            </div>
-            <div class="toolbar justify-end">
-              <button type="button" class="btn btn-sm btn-primary" data-wf-act="dispatch_ship">📮 ثبت نهایی ارسال</button>
-            </div>
-          </div>
+          </section>
         ` : ''}
 
         ${canSellerAct ? `
@@ -439,95 +600,119 @@ export async function openOrderWorkflowModal(ctx, orderId, { onUpdated } = {}) {
         ` : ''}
 
         ${canAfterSales ? `
-          <div class="wf-v2-card stack gap-sm">
-            <strong>⭐ مرحله ۴: پیگیری پس از فروش، رضایت و تعویض</strong>
-            <div class="wf-v2-grid-2">
+          <section class="wf-l-section">
+            <div class="wf-l-section-head"><span class="wf-l-section-title">⭐ نظر مشتری و پیگیری پس از فروش</span></div>
+            <div class="wf-l-section-body">
+              <div class="wf-v2-grid-2">
+                <div class="field">
+                  <label>امتیاز رضایت مشتری</label>
+                  <div class="wf-star-row" id="wf-as-stars">
+                    ${[1, 2, 3, 4, 5].map((n) => `<button type="button" class="wf-star-btn ${(wf.after_sales?.rating || 0) >= n ? 'is-on' : ''}" data-star="${n}">★</button>`).join('')}
+                  </div>
+                  <input type="hidden" id="wf-as-rating" value="${esc(wf.after_sales?.rating || 0)}" />
+                </div>
+                <div class="field">
+                  <label for="wf-as-sat">رضایت مشتری</label>
+                  <select class="select" id="wf-as-sat">
+                    <option value="satisfied" ${wf.after_sales?.satisfaction === 'satisfied' ? 'selected' : ''}>بسیار راضی / راضی</option>
+                    <option value="pending" ${wf.after_sales?.satisfaction === 'pending' ? 'selected' : ''}>منتظر پاسخ</option>
+                    <option value="issue" ${wf.after_sales?.satisfaction === 'issue' ? 'selected' : ''}>دارای مشکل / نیاز به پیگیری</option>
+                  </select>
+                </div>
+              </div>
               <div class="field">
-                <label>امتیاز رضایت مشتری</label>
-                <div class="wf-star-row" id="wf-as-stars">
-                  ${[1, 2, 3, 4, 5].map((n) => `<button type="button" class="wf-star-btn ${(wf.after_sales?.rating || 0) >= n ? 'is-on' : ''}" data-star="${n}">★</button>`).join('')}
-                </div>
-                <input type="hidden" id="wf-as-rating" value="${esc(wf.after_sales?.rating || 0)}" />
+                <label for="wf-as-note">توضیح پیگیری / نظر مشتری / علت بازگشایی</label>
+                <input class="input" id="wf-as-note" value="${esc(wf.after_sales?.note || '')}" placeholder="نظر مشتری یا علت بازگشایی..." />
               </div>
-              <div class="field">
-                <label for="wf-as-sat">نتیجه تماس پیگیری</label>
-                <select class="select" id="wf-as-sat">
-                  <option value="satisfied" ${wf.after_sales?.satisfaction === 'satisfied' ? 'selected' : ''}>راضی</option>
-                  <option value="pending" ${wf.after_sales?.satisfaction === 'pending' ? 'selected' : ''}>منتظر پاسخ</option>
-                  <option value="issue" ${wf.after_sales?.satisfaction === 'issue' ? 'selected' : ''}>دارای مشکل / نیاز به پیگیری</option>
-                </select>
+              <div class="toolbar gap-xs wrap">
+                <button type="button" class="wf-v2-btn-leather" data-wf-act="after_sales_update">💾 ثبت نتیجه رضایت</button>
+                ${wf.stage === 'closed' ? '<button type="button" class="wf-l-btn-cream" data-wf-act="reopen_order">🔓 بازگشایی پرونده</button>' : ''}
               </div>
             </div>
-            <div class="field">
-              <label for="wf-as-note">توضیح پیگیری / علت بازگشایی</label>
-              <input class="input" id="wf-as-note" value="${esc(wf.after_sales?.note || '')}" placeholder="نظر مشتری یا علت بازگشایی..." />
-            </div>
-            <div class="toolbar gap-xs wrap">
-              <button type="button" class="btn btn-sm btn-primary" data-wf-act="after_sales_update">💾 ثبت نتیجه رضایت</button>
-              ${wf.stage === 'closed' ? '<button type="button" class="btn btn-sm btn-gold" data-wf-act="reopen_order">🔓 بازگشایی پرونده</button>' : ''}
-            </div>
-            ${ex ? `
-              <div class="wf-v2-line-row mt-1">
-                <strong>🔄 وضعیت تعویض ۴مرحله‌ای: ${esc(ex.status === 'requested' ? '۱. درخواست ثبت شد' : ex.status === 'warehouse_checked' ? '۲. بررسی انبار شد' : ex.status === 'accounting_approved' ? '۳. تأیید مالی شد' : '۴. ارسال مجدد انجام شد')}</strong>
-                <div class="small muted">${esc(ex.reason || '')} · کالا: ${esc(ex.targetProduct || '')} ${esc(ex.targetColor || '')} ${esc(ex.targetSize || '')} ${ex.barcode ? `· بارکد: ${esc(ex.barcode)}` : ''}</div>
-                <div class="toolbar gap-xs wrap">
-                  ${ex.status === 'requested' && (isPacker || wfRole === 'admin') ? '<button type="button" class="btn btn-sm btn-primary" data-wf-act="exchange_warehouse_check">✓ تأیید بررسی انبار</button>' : ''}
-                  ${ex.status === 'warehouse_checked' && isAdminOrAcc ? '<button type="button" class="btn btn-sm btn-primary" data-wf-act="exchange_accounting_approve">✓ تأیید مالی تعویض</button>' : ''}
-                  ${ex.status === 'accounting_approved' && (isPacker || wfRole === 'admin') ? '<input class="input ltr" id="wf-ex-barcode" placeholder="بارکد ارسال مجدد" /><button type="button" class="btn btn-sm btn-primary" data-wf-act="exchange_reship">📮 ثبت بارکد ارسال مجدد</button>' : ''}
+          </section>
+
+          <section class="wf-l-section">
+            <div class="wf-l-section-head"><span class="wf-l-section-title">🔄 تعویض / مرجوعی</span></div>
+            <div class="wf-l-section-body">
+              ${ex ? `
+                <div class="wf-v2-line-row">
+                  <strong>وضعیت تعویض ۴مرحله‌ای: ${esc(ex.status === 'requested' ? '۱. درخواست ثبت شد' : ex.status === 'warehouse_checked' ? '۲. بررسی انبار شد' : ex.status === 'accounting_approved' ? '۳. تأیید مالی شد' : '۴. ارسال مجدد انجام شد')}</strong>
+                  <div class="small muted">${esc(ex.reason || '')} · کالا: ${esc(ex.targetProduct || '')} ${esc(ex.targetColor || '')} ${esc(ex.targetSize || '')} ${ex.barcode ? `· بارکد: ${esc(ex.barcode)}` : ''}</div>
+                  <div class="toolbar gap-xs wrap">
+                    ${ex.status === 'requested' && (isPacker || wfRole === 'admin') ? '<button type="button" class="wf-v2-btn-leather" data-wf-act="exchange_warehouse_check">✓ تأیید بررسی انبار</button>' : ''}
+                    ${ex.status === 'warehouse_checked' && isAdminOrAcc ? '<button type="button" class="wf-v2-btn-leather" data-wf-act="exchange_accounting_approve">✓ تأیید مالی تعویض</button>' : ''}
+                    ${ex.status === 'accounting_approved' && (isPacker || wfRole === 'admin') ? '<input class="input ltr" id="wf-ex-barcode" placeholder="بارکد ارسال مجدد" /><button type="button" class="wf-v2-btn-leather" data-wf-act="exchange_reship">📮 ثبت بارکد ارسال مجدد</button>' : ''}
+                  </div>
                 </div>
-              </div>
-            ` : (!isPacker ? `
-              <details class="mt-1">
-                <summary class="small"><strong>🔄 ثبت درخواست تعویض جدید</strong></summary>
-                <div class="wf-v2-grid-2 mt-1">
-                  <div class="field"><label for="wf-ex-reason">دلیل تعویض</label><input class="input" id="wf-ex-reason" placeholder="مثلاً تعویض سایز" /></div>
-                  <div class="field"><label for="wf-ex-size">سایز / رنگ جدید</label><input class="input" id="wf-ex-size" placeholder="مثلاً 43 / مشکی" /></div>
-                  <div class="field"><label for="wf-ex-diff">مابه‌التفاوت (تومان — صفر اگر هم‌قیمت)</label><input class="input ltr" id="wf-ex-diff" value="0" /></div>
-                </div>
-                <button type="button" class="btn btn-sm btn-gold mt-1" data-wf-act="exchange_request">ارسال درخواست تعویض</button>
-              </details>
-            ` : '')}
-          </div>
+              ` : (!isPacker ? `
+                <div class="toolbar justify-between small"><span>وضعیت درخواست:</span><span class="wf-l-sat-pill is-pending">ندارد</span></div>
+                <details class="wf-l-collapse">
+                  <summary class="small"><strong>🔄 ثبت درخواست تعویض جدید</strong></summary>
+                  <div class="wf-v2-grid-2 mt-1">
+                    <div class="field"><label for="wf-ex-reason">دلیل تعویض</label><input class="input" id="wf-ex-reason" placeholder="مثلاً تعویض سایز" /></div>
+                    <div class="field"><label for="wf-ex-size">سایز / رنگ جدید</label><input class="input" id="wf-ex-size" placeholder="مثلاً 43 / مشکی" /></div>
+                    <div class="field"><label for="wf-ex-diff">مابه‌التفاوت (تومان — صفر اگر هم‌قیمت)</label><input class="input ltr" id="wf-ex-diff" value="0" /></div>
+                  </div>
+                  <button type="button" class="wf-l-btn-cream mt-1" data-wf-act="exchange_request">ارسال درخواست تعویض</button>
+                </details>
+              ` : '<span class="small muted">درخواست تعویضی ثبت نشده است.</span>')}
+            </div>
+          </section>
         ` : ''}
 
-        <div class="panel pad-sm stack gap-xs">
-          <strong>📝 افزودن یادداشت به پرونده</strong>
-          <div class="toolbar gap-xs">
-            <input class="input flex-1" id="wf-quick-note" placeholder="یادداشت کوتاه..." />
-            <button type="button" class="btn btn-sm" data-wf-act="add_note">ثبت</button>
+        <section class="wf-l-section">
+          <div class="wf-l-section-head"><span class="wf-l-section-title">📝 افزودن یادداشت به پرونده</span></div>
+          <div class="wf-l-section-body">
+            <div class="toolbar gap-xs">
+              <input class="input flex-1" id="wf-quick-note" placeholder="یادداشت کوتاه..." />
+              <button type="button" class="wf-v2-btn-leather" data-wf-act="add_note">ثبت</button>
+            </div>
           </div>
-        </div>
+        </section>
 
-        <details class="panel pad-sm stack" open>
-          <summary><strong>📜 تاریخچه تغییرناپذیر پرونده (${faNumber(events.length)} رویداد)</strong></summary>
-          <div class="timeline-list mt-2">
-            ${events.length ? events.map((ev) => `
-              <div class="timeline-item">
-                <div class="timeline-meta">
-                  <span>${formatEventTimeFa(ev.at)}</span>
-                  <strong>${esc(ev.actor || 'کاربر')} <span class="small muted">(${esc(ROLE_LABELS_FA[ev.actorRole] || ev.actorRole || '')})</span></strong>
-                </div>
-                <div class="small"><strong>${esc(ACTION_LABELS[ev.action] || ev.action)}</strong></div>
-                ${ev.reason ? `<div class="small"><strong>دلیل:</strong> ${esc(ev.reason)}</div>` : ''}
-                ${ev.note ? `<div class="small muted">${esc(ev.note)}</div>` : ''}
-                ${ev.followUpDate ? `<div class="small">📅 پیگیری: ${esc(ev.followUpDate)}</div>` : ''}
-                ${Array.isArray(ev.attachments) && ev.attachments.length ? `
-                  <div class="wf-att-grid mt-1">
-                    ${ev.attachments.map((att) => {
-                      const hideBadge = !isPacker && att.hideFromPacker ? ' <span class="pill pill-warn">🔒 مخفی از بسته‌بند</span>' : '';
-                      return att.mime?.startsWith('image/')
-                        ? `<figure class="wf-att-thumb"><img data-wf-img="${esc(att.url)}" alt="${esc(att.fileName || 'پیوست')}" /><figcaption class="small muted">${esc(ATTACHMENT_KIND_LABELS[att.kind] || att.kind)}${hideBadge}</figcaption></figure>`
-                        : `<button type="button" class="btn btn-sm" data-wf-dl="${esc(att.url)}" data-wf-fn="${esc(att.fileName || 'file.pdf')}">📄 ${esc(ATTACHMENT_KIND_LABELS[att.kind] || 'فایل')} (${esc(att.fileName || '')})${att.hideFromPacker && !isPacker ? ' 🔒' : ''}</button>`;
-                    }).join('')}
+        <details class="wf-l-section" open>
+          <summary class="wf-l-section-head">
+            <span class="wf-l-section-title">🕒 تاریخچه اقدامات (${faNumber(events.length)} رویداد)</span>
+            <span class="small">▾</span>
+          </summary>
+          <div class="wf-l-section-body">
+            <div class="wf-l-timeline">
+              ${events.length ? events.map((ev, idx) => `
+                <div class="wf-l-tl-item ${idx === 0 ? 'is-latest' : ''}">
+                  <span class="wf-l-tl-dot" aria-hidden="true"></span>
+                  <div class="timeline-meta">
+                    <span class="small muted">${formatEventTimeFa(ev.at)}</span>
+                    <strong class="small">${esc(ev.actor || 'کاربر')} <span class="muted">(${esc(ROLE_LABELS_FA[ev.actorRole] || ev.actorRole || '')})</span></strong>
                   </div>
-                ` : ''}
-              </div>
-            `).join('') : '<p class="small muted">هنوز رویدادی در گردش‌کار جدید ثبت نشده است.</p>'}
+                  <div class="small"><strong>${esc(ACTION_LABELS[ev.action] || ev.action)}</strong></div>
+                  ${ev.reason ? `<div class="small"><strong>دلیل:</strong> ${esc(ev.reason)}</div>` : ''}
+                  ${ev.note ? `<div class="small muted">${esc(ev.note)}</div>` : ''}
+                  ${ev.followUpDate ? `<div class="small">📅 پیگیری: ${esc(ev.followUpDate)}</div>` : ''}
+                  ${Array.isArray(ev.attachments) && ev.attachments.length ? `
+                    <div class="wf-att-grid mt-1">
+                      ${ev.attachments.map((att) => {
+                        const hideBadge = !isPacker && att.hideFromPacker ? ' <span class="pill pill-warn">🔒 مخفی از بسته‌بند</span>' : '';
+                        return att.mime?.startsWith('image/')
+                          ? `<figure class="wf-att-thumb"><img data-wf-img="${esc(att.url)}" alt="${esc(att.fileName || 'پیوست')}" /><figcaption class="small muted">${esc(ATTACHMENT_KIND_LABELS[att.kind] || att.kind)}${hideBadge}</figcaption></figure>`
+                          : `<button type="button" class="btn btn-sm" data-wf-dl="${esc(att.url)}" data-wf-fn="${esc(att.fileName || 'file.pdf')}">📄 ${esc(ATTACHMENT_KIND_LABELS[att.kind] || 'فایل')} (${esc(att.fileName || '')})${att.hideFromPacker && !isPacker ? ' 🔒' : ''}</button>`;
+                      }).join('')}
+                    </div>
+                  ` : ''}
+                </div>
+              `).join('') : '<p class="small muted">هنوز رویدادی در گردش‌کار جدید ثبت نشده است.</p>'}
+            </div>
           </div>
         </details>
+
+        <div class="toolbar justify-start">
+          <button type="button" class="wf-l-btn-cream" id="wf-foot-back">بازگشت ←</button>
+        </div>
+        </div>
       </div>
     `,
     onMount(body, close) {
+      body.querySelector('#wf-hdr-close')?.addEventListener('click', close);
+      body.querySelector('#wf-foot-back')?.addEventListener('click', close);
       const dlgEl = document.getElementById('app-dialog');
       if (dlgEl) {
         const revokeAll = () => {
