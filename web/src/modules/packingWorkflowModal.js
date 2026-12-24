@@ -13,6 +13,8 @@ import {
   WORKFLOW_REJECT_REASONS,
   DEFAULT_SLA_CONFIG,
   SLA_LABELS,
+  STAGE_ACCESS_LABELS,
+  AUTOCLOSE_SCOPE_LABELS,
   ACTION_LABELS,
   ROLE_LABELS_FA,
   ATTACHMENT_KIND_LABELS,
@@ -26,6 +28,7 @@ import {
   workflowApi,
   fileToBase64,
 } from '../core/orderWorkflow.js';
+import { resolveServerApiBase } from '../ui/invitePage.js';
 import { copyToClipboard } from '../services/messaging.js';
 import { buildCarrierOptionsHtml } from '../ui/carrierUi.js';
 import { deriveOrderLines, formatOrderColorSizeSummary } from '../core/orderLines.js';
@@ -123,14 +126,35 @@ export async function openOrderWorkflowModal(ctx, orderId, { onUpdated } = {}) {
 
   const canWarehouseAct = (wfRole === 'packer' || wfRole === 'admin') &&
     ['awaiting_warehouse', 'ready_to_pack', 'awaiting_warehouse_recheck', 'awaiting_seller_reply'].includes(wf.stage);
-  const canDispatch = (wfRole === 'packer' || wfRole === 'admin') &&
-    ['ready_to_pack', 'awaiting_warehouse_recheck'].includes(wf.stage);
+  const canDispatch = (wfRole === 'packer' || wfRole === 'admin') && wf.stage === 'ready_to_pack';
+  const canAccVerify = isAdminOrAcc && wf.stage === 'awaiting_accounting_review';
   const canSellerAct = (isSeller || isAdminOrAcc) &&
     ['with_seller', 'awaiting_seller_reply'].includes(wf.stage);
+  const canReleaseHold = (isSeller || isAdminOrAcc) && wf.stage === 'on_hold_deposit';
   const canAccApprove = isAdminOrAcc && wf.stage === 'pending_accounting_approval';
   const canAccReturn = isAdminOrAcc &&
-    ['pending_accounting_approval', 'awaiting_warehouse_recheck', 'shipped_awaiting_close'].includes(wf.stage);
+    ['awaiting_accounting_review', 'pending_accounting_approval', 'awaiting_warehouse_recheck', 'shipped_awaiting_close'].includes(wf.stage);
   const canAccClose = isAdminOrAcc && wf.stage !== 'closed';
+  const canAfterSales = ['shipped_awaiting_close', 'closed'].includes(wf.stage);
+  const totals = serverData?.totals || null;
+  const ex = wf.after_sales?.exchange || null;
+
+  // نوار افقی ۴مرحله‌ای تک‌منبعی (ثبت -> انبار -> حسابداری -> ارسال) + نشانگر جداگانه مرحله ۴ (پیگیری پس از فروش)
+  const stepIdx = (() => {
+    const st = wf.stage;
+    if (st === 'on_hold_deposit') return 0;
+    if (st === 'awaiting_warehouse' || st === 'awaiting_warehouse_recheck' || st === 'with_seller' || st === 'awaiting_seller_reply') return 1;
+    if (st === 'awaiting_accounting_review' || st === 'pending_accounting_approval') return 2;
+    if (st === 'ready_to_pack') return 3;
+    return 4; // shipped_awaiting_close | closed
+  })();
+  const stepperNodes = [
+    { idx: 0, label: '۰. ثبت سفارش' },
+    { idx: 1, label: '۱. بررسی انبار' },
+    { idx: 2, label: '۲. تأیید مالی' },
+    { idx: 3, label: '۳. بسته‌بندی و ارسال' },
+  ];
+  const stage4Active = wf.stage === 'shipped_awaiting_close' || wf.stage === 'closed';
 
   const rawPhone = String(ord.displayPhone || ord.phone || '').trim();
   const phoneMasked = isPacker || !rawPhone || rawPhone === '***';
@@ -150,14 +174,24 @@ export async function openOrderWorkflowModal(ctx, orderId, { onUpdated } = {}) {
     title: `📋 پرونده سفارش #${formatCodeFa(ord.oc || ord.code)} · ${ord.product || ''}`,
     html: `
       <div class="stack wf-modal">
-        <div class="panel pad-sm wf-head-card">
+        <div class="wf-v2-card">
           <div class="toolbar justify-between">
-            <div class="toolbar gap-xs">
+            <div class="toolbar gap-xs wrap">
               <span class="pill pill-${esc(stageMeta.tone)}">${esc(stageMeta.label)}</span>
               ${overdue.overdue ? `<span class="pill pill-bad">⏰ تأخیر (${formatDurationHoursFa(overdue.ageHours)})</span>` : `<span class="pill pill-muted">مدت در مرحله: ${formatDurationHoursFa(overdue.ageHours)}</span>`}
               <span class="pill pill-muted">نسخه ${faNumber(wf.wfVersion || 1)}</span>
             </div>
             <span class="small muted">مسئول: <strong>${esc(ord.seller || 'نامشخص')}</strong></span>
+          </div>
+          <div class="wf-stepper-4" aria-label="نوار مراحل سفارش">
+            ${stepperNodes.map((n) => {
+              const cls = stepIdx > n.idx ? 'is-done' : (stepIdx === n.idx ? 'is-active' : '');
+              return `<div class="wf-step-node ${cls}">${stepIdx > n.idx ? '✓ ' : ''}${esc(n.label)}</div>`;
+            }).join('')}
+          </div>
+          <div class="wf-stage4-strip ${stage4Active ? 'is-active' : ''}">
+            <span><strong>مرحله ۴ (جداگانه):</strong> پیگیری پس از فروش ${wf.stage === 'closed' ? '· بسته‌شده' : (wf.stage === 'shipped_awaiting_close' ? '· فعال' : '· پس از ارسال')}</span>
+            ${wf.after_sales?.rating ? `<span>امتیاز: ${'★'.repeat(wf.after_sales.rating)}</span>` : ''}
           </div>
           ${(() => {
             const wfLines = deriveOrderLines(ord);
@@ -169,13 +203,23 @@ export async function openOrderWorkflowModal(ctx, orderId, { onUpdated } = {}) {
                 <span><strong>تعداد:</strong> ${faNumber(wfQty)}</span>
                 <span><strong>مشتری:</strong> ${esc(ord.customerName || '—')}</span>
                 <span><strong>شهر:</strong> ${esc(ord.city || '—')}</span>
-                ${!isPacker && (ord.amountToman || ord.amount) ? `<span><strong>مبلغ:</strong> ${formatToman(ord.amountToman || ord.amount || 0)}</span>` : ''}
               </div>
-              ${wfLines.length > 1
+              ${!isPacker && totals ? `
+                <div class="wf-v2-summary-grid mt-1">
+                  <div class="wf-v2-summary-item"><span class="lbl">جمع اقلام</span><span class="val">${formatToman(totals.subtotal)}</span></div>
+                  <div class="wf-v2-summary-item"><span class="lbl">تخفیف</span><span class="val">${formatToman(totals.discount)}</span></div>
+                  <div class="wf-v2-summary-item"><span class="lbl">مبلغ نهایی</span><span class="val">${formatToman(totals.finalAmount)}</span></div>
+                  <div class="wf-v2-summary-item"><span class="lbl">پرداخت‌شده</span><span class="val">${formatToman(totals.paid)}</span></div>
+                  <div class="wf-v2-summary-item is-remaining"><span class="lbl">مانده</span><span class="val">${formatToman(totals.remaining)}</span></div>
+                </div>
+              ` : ''}
+              ${wfLines.length > 0
                 ? `<div class="stack gap-xs small mt-1">
                      ${wfLines.map((ln) => {
                        const cs = [ln.color || '', ln.size ? `سایز ${faNumber(ln.size)}` : ''].filter(Boolean).join(' / ');
-                       return `<div>• ${esc(ln.name)}${cs ? ` <span class="muted">(${esc(cs)})</span>` : ''} × ${faNumber(ln.qty)}</div>`;
+                       const supTxt = ln.supplier ? ` · تأمین‌کننده: <strong>${esc(ln.supplier)}</strong>` : '';
+                       const noteTxt = ln.note ? ` · یادداشت: ${esc(ln.note)}` : '';
+                       return `<div>• ${esc(ln.name)}${cs ? ` <span class="muted">(${esc(cs)})</span>` : ''} × ${faNumber(ln.qty)}${supTxt}${noteTxt}</div>`;
                      }).join('')}
                    </div>`
                 : ''}
@@ -183,7 +227,31 @@ export async function openOrderWorkflowModal(ctx, orderId, { onUpdated } = {}) {
           })()}
           ${wf.rejectReason ? `<div class="wf-alert-line mt-1">⚠️ <strong>علت ارجاع:</strong> ${esc(wf.rejectReason)}</div>` : ''}
           ${wf.followUpDate ? `<div class="wf-alert-line mt-1">📅 <strong>تاریخ پیگیری:</strong> ${esc(wf.followUpDate)}</div>` : ''}
+          ${wf.returnTo ? `<div class="small muted mt-1">↩ پس از پاسخ فروشنده، پرونده مستقیم به <strong>${esc(WORKFLOW_STAGES[wf.returnTo]?.label || wf.returnTo)}</strong> برمی‌گردد.</div>` : ''}
         </div>
+
+        ${canReleaseHold ? `
+          <div class="wf-v2-card stack gap-xs">
+            <strong>⏳ سفارش در وضعیت «کنارگذاشته / منتظر تسویه» است</strong>
+            <p class="small muted">پس از تسویه کامل یا آماده شدن برای بررسی موجودی، آن را به صف انبار ارسال کنید.</p>
+            <div><button type="button" class="wf-v2-btn-leather" data-wf-act="release_deposit_hold">✓ تسویه شد → ارسال به بررسی انبار</button></div>
+          </div>
+        ` : ''}
+
+        ${canAccVerify ? `
+          <div class="wf-v2-card stack gap-xs">
+            <strong>🧾 مرحله ۲: بررسی و تأیید مالی اولیه</strong>
+            <p class="small muted">انبار موجودی را تأیید کرده است. پس از بررسی رسیدها و مانده، اجازه بسته‌بندی و ارسال صادر می‌شود.</p>
+            <div class="field">
+              <label for="wf-acc-verify-note">توضیح (در صورت برگشت به فروشنده الزامی است)</label>
+              <input class="input" id="wf-acc-verify-note" placeholder="مثلاً رسید ناقص است یا مانده تسویه نشده..." />
+            </div>
+            <div class="toolbar gap-xs wrap">
+              <button type="button" class="wf-v2-btn-leather" data-wf-act="accountant_verify_order">✓ تأیید مالی → صف بسته‌بندی و ارسال</button>
+              <button type="button" class="btn btn-sm btn-danger" data-wf-act="accountant_return">↩ برگشت به فروشنده</button>
+            </div>
+          </div>
+        ` : ''}
 
         ${pendingTr && isAdminOrAcc ? `
           <div class="panel pad-sm wf-takeover-box stack gap-xs">
@@ -236,7 +304,7 @@ export async function openOrderWorkflowModal(ctx, orderId, { onUpdated } = {}) {
             </div>
             <div class="toolbar gap-xs wrap">
               ${['awaiting_warehouse', 'awaiting_warehouse_recheck'].includes(wf.stage)
-                ? '<button type="button" class="btn btn-sm btn-primary" data-wf-act="warehouse_approve">✓ تأیید کالا → صف بسته‌بندی</button>'
+                ? '<button type="button" class="btn btn-sm btn-primary" data-wf-act="warehouse_approve">✓ تأیید کالا → در انتظار تأیید مالی</button>'
                 : ''}
               <button type="button" class="btn btn-sm btn-danger" data-wf-act="warehouse_reject">✕ عدم تأیید → نزد فروشنده</button>
               <button type="button" class="btn btn-sm btn-gold" data-wf-act="warehouse_note">📝 یادداشت / تأخیر</button>
@@ -263,6 +331,10 @@ export async function openOrderWorkflowModal(ctx, orderId, { onUpdated } = {}) {
               <div class="field">
                 <label for="wf-dp-waybill">شماره بارنامه</label>
                 <input class="input ltr mono" id="wf-dp-waybill" placeholder="شماره بارنامه" />
+              </div>
+              <div class="field">
+                <label for="wf-dp-postage">هزینه پست / ارسال (تومان — خالی = بدون تغییر)</label>
+                <input class="input ltr" id="wf-dp-postage" inputmode="numeric" placeholder="مثلاً 85000" />
               </div>
             </div>
             <div class="form-grid-2">
@@ -363,6 +435,58 @@ export async function openOrderWorkflowModal(ctx, orderId, { onUpdated } = {}) {
                 <button type="button" class="btn btn-sm" data-wf-act="reassign_owner">👤 ثبت فروشنده جدید</button>
               </div>
             </div>
+          </div>
+        ` : ''}
+
+        ${canAfterSales ? `
+          <div class="wf-v2-card stack gap-sm">
+            <strong>⭐ مرحله ۴: پیگیری پس از فروش، رضایت و تعویض</strong>
+            <div class="wf-v2-grid-2">
+              <div class="field">
+                <label>امتیاز رضایت مشتری</label>
+                <div class="wf-star-row" id="wf-as-stars">
+                  ${[1, 2, 3, 4, 5].map((n) => `<button type="button" class="wf-star-btn ${(wf.after_sales?.rating || 0) >= n ? 'is-on' : ''}" data-star="${n}">★</button>`).join('')}
+                </div>
+                <input type="hidden" id="wf-as-rating" value="${esc(wf.after_sales?.rating || 0)}" />
+              </div>
+              <div class="field">
+                <label for="wf-as-sat">نتیجه تماس پیگیری</label>
+                <select class="select" id="wf-as-sat">
+                  <option value="satisfied" ${wf.after_sales?.satisfaction === 'satisfied' ? 'selected' : ''}>راضی</option>
+                  <option value="pending" ${wf.after_sales?.satisfaction === 'pending' ? 'selected' : ''}>منتظر پاسخ</option>
+                  <option value="issue" ${wf.after_sales?.satisfaction === 'issue' ? 'selected' : ''}>دارای مشکل / نیاز به پیگیری</option>
+                </select>
+              </div>
+            </div>
+            <div class="field">
+              <label for="wf-as-note">توضیح پیگیری / علت بازگشایی</label>
+              <input class="input" id="wf-as-note" value="${esc(wf.after_sales?.note || '')}" placeholder="نظر مشتری یا علت بازگشایی..." />
+            </div>
+            <div class="toolbar gap-xs wrap">
+              <button type="button" class="btn btn-sm btn-primary" data-wf-act="after_sales_update">💾 ثبت نتیجه رضایت</button>
+              ${wf.stage === 'closed' ? '<button type="button" class="btn btn-sm btn-gold" data-wf-act="reopen_order">🔓 بازگشایی پرونده</button>' : ''}
+            </div>
+            ${ex ? `
+              <div class="wf-v2-line-row mt-1">
+                <strong>🔄 وضعیت تعویض ۴مرحله‌ای: ${esc(ex.status === 'requested' ? '۱. درخواست ثبت شد' : ex.status === 'warehouse_checked' ? '۲. بررسی انبار شد' : ex.status === 'accounting_approved' ? '۳. تأیید مالی شد' : '۴. ارسال مجدد انجام شد')}</strong>
+                <div class="small muted">${esc(ex.reason || '')} · کالا: ${esc(ex.targetProduct || '')} ${esc(ex.targetColor || '')} ${esc(ex.targetSize || '')} ${ex.barcode ? `· بارکد: ${esc(ex.barcode)}` : ''}</div>
+                <div class="toolbar gap-xs wrap">
+                  ${ex.status === 'requested' && (isPacker || wfRole === 'admin') ? '<button type="button" class="btn btn-sm btn-primary" data-wf-act="exchange_warehouse_check">✓ تأیید بررسی انبار</button>' : ''}
+                  ${ex.status === 'warehouse_checked' && isAdminOrAcc ? '<button type="button" class="btn btn-sm btn-primary" data-wf-act="exchange_accounting_approve">✓ تأیید مالی تعویض</button>' : ''}
+                  ${ex.status === 'accounting_approved' && (isPacker || wfRole === 'admin') ? '<input class="input ltr" id="wf-ex-barcode" placeholder="بارکد ارسال مجدد" /><button type="button" class="btn btn-sm btn-primary" data-wf-act="exchange_reship">📮 ثبت بارکد ارسال مجدد</button>' : ''}
+                </div>
+              </div>
+            ` : (!isPacker ? `
+              <details class="mt-1">
+                <summary class="small"><strong>🔄 ثبت درخواست تعویض جدید</strong></summary>
+                <div class="wf-v2-grid-2 mt-1">
+                  <div class="field"><label for="wf-ex-reason">دلیل تعویض</label><input class="input" id="wf-ex-reason" placeholder="مثلاً تعویض سایز" /></div>
+                  <div class="field"><label for="wf-ex-size">سایز / رنگ جدید</label><input class="input" id="wf-ex-size" placeholder="مثلاً 43 / مشکی" /></div>
+                  <div class="field"><label for="wf-ex-diff">مابه‌التفاوت (تومان — صفر اگر هم‌قیمت)</label><input class="input ltr" id="wf-ex-diff" value="0" /></div>
+                </div>
+                <button type="button" class="btn btn-sm btn-gold mt-1" data-wf-act="exchange_request">ارسال درخواست تعویض</button>
+              </details>
+            ` : '')}
           </div>
         ` : ''}
 
@@ -478,6 +602,17 @@ export async function openOrderWorkflowModal(ctx, orderId, { onUpdated } = {}) {
       body.querySelector('#wf-tr-approve')?.addEventListener('click', () => handleTakeoverDecide(true));
       body.querySelector('#wf-tr-reject')?.addEventListener('click', () => handleTakeoverDecide(false));
 
+      body.querySelectorAll('#wf-as-stars .wf-star-btn').forEach((sb) => {
+        sb.addEventListener('click', () => {
+          const val = Number(sb.dataset.star) || 0;
+          const hid = body.querySelector('#wf-as-rating');
+          if (hid) hid.value = String(val);
+          body.querySelectorAll('#wf-as-stars .wf-star-btn').forEach((x) => {
+            x.classList.toggle('is-on', (Number(x.dataset.star) || 0) <= val);
+          });
+        });
+      });
+
       body.querySelectorAll('[data-wf-act]').forEach((btn) => {
         btn.addEventListener('click', async () => {
           const action = btn.dataset.wfAct;
@@ -498,6 +633,8 @@ export async function openOrderWorkflowModal(ctx, orderId, { onUpdated } = {}) {
               payload.barcode = body.querySelector('#wf-dp-barcode')?.value?.trim() || '';
               payload.freightName = body.querySelector('#wf-dp-freight')?.value?.trim() || '';
               payload.freightWaybill = body.querySelector('#wf-dp-waybill')?.value?.trim() || '';
+              const rawPost = body.querySelector('#wf-dp-postage')?.value?.trim() || '';
+              if (rawPost) payload.postageCost = parseAmount(rawPost);
               const ids = await uploadSelectedFiles(body.querySelector('#wf-dp-receipt'), { orderId: ord.id, kind: 'freight_receipt' });
               const invIds = await uploadSelectedFiles(body.querySelector('#wf-dp-invoice'), { orderId: ord.id, kind: 'invoice' });
               attachmentIds.push(...ids, ...invIds);
@@ -528,11 +665,26 @@ export async function openOrderWorkflowModal(ctx, orderId, { onUpdated } = {}) {
                 const invIds = await uploadSelectedFiles(body.querySelector('#wf-sel-invoice'), { orderId: ord.id, kind: 'invoice', hideFromPacker });
                 attachmentIds.push(...ids, ...invIds);
               }
-            } else if (action === 'accountant_approve' || action === 'accountant_return' || action === 'accountant_close') {
-              payload.note = body.querySelector('#wf-acc-note')?.value?.trim() || '';
-              const accHide = Boolean(body.querySelector('#wf-acc-hide-packer')?.checked);
-              const accRecIds = await uploadSelectedFiles(body.querySelector('#wf-acc-receipt'), { orderId: ord.id, kind: 'payment_receipt', hideFromPacker: accHide });
-              attachmentIds.push(...accRecIds);
+            } else if (action === 'accountant_approve' || action === 'accountant_return' || action === 'accountant_close' || action === 'accountant_verify_order') {
+              payload.note = body.querySelector('#wf-acc-note')?.value?.trim() || body.querySelector('#wf-acc-verify-note')?.value?.trim() || '';
+              if (action !== 'accountant_verify_order') {
+                const accHide = Boolean(body.querySelector('#wf-acc-hide-packer')?.checked);
+                const accRecIds = await uploadSelectedFiles(body.querySelector('#wf-acc-receipt'), { orderId: ord.id, kind: 'payment_receipt', hideFromPacker: accHide });
+                attachmentIds.push(...accRecIds);
+              }
+            } else if (action === 'after_sales_update' || action === 'reopen_order') {
+              payload.satisfaction = body.querySelector('#wf-as-sat')?.value || '';
+              payload.rating = Number(body.querySelector('#wf-as-rating')?.value || 0);
+              payload.note = body.querySelector('#wf-as-note')?.value?.trim() || '';
+            } else if (action === 'exchange_request') {
+              payload.reason = body.querySelector('#wf-ex-reason')?.value?.trim() || 'درخواست تعویض';
+              payload.exchange = {
+                reason: payload.reason,
+                targetSize: body.querySelector('#wf-ex-size')?.value?.trim() || '',
+                priceDiff: parseAmount(body.querySelector('#wf-ex-diff')?.value || '0'),
+              };
+            } else if (action === 'exchange_reship') {
+              payload.barcode = body.querySelector('#wf-ex-barcode')?.value?.trim() || '';
             } else if (action === 'reassign_owner') {
               payload.seller = body.querySelector('#wf-reassign-name')?.value?.trim() || '';
             } else if (action === 'add_note') {
@@ -569,29 +721,136 @@ export async function openOrderWorkflowModal(ctx, orderId, { onUpdated } = {}) {
 }
 
 export async function openWorkflowSlaSettingsModal(ctx, { onSaved } = {}) {
+  const isAdmin = resolveClientWorkflowRole(ctx.store.getRoleState?.()) === 'admin';
   showBusy('در حال دریافت تنظیمات...');
   let sla = { ...DEFAULT_SLA_CONFIG };
+  let autoClose = { enabled: true, scope: 'current_year', days: 7, sinceDate: '', envEnabled: false };
+  let reminders = { appIntervalMinutes: 10, baleIntervalMinutes: 60, quietStartHour: 22, quietEndHour: 8 };
+  let stageAccess = {};
+  let unassignedStages = [];
+  let teamUsers = [];
   try {
     const res = await workflowApi.getSettings();
-    if (res.ok && res.data?.sla) sla = { ...DEFAULT_SLA_CONFIG, ...res.data.sla };
-  } finally {
+    if (res.ok && res.data) {
+      if (res.data.sla) sla = { ...DEFAULT_SLA_CONFIG, ...res.data.sla };
+      if (res.data.autoClose) autoClose = { ...autoClose, ...res.data.autoClose };
+      if (res.data.reminders) reminders = { ...reminders, ...res.data.reminders };
+      if (res.data.stageAccess) stageAccess = res.data.stageAccess;
+      if (Array.isArray(res.data.unassignedStages)) unassignedStages = res.data.unassignedStages;
+    }
+    if (isAdmin) {
+      const tok = sessionStore.getToken();
+      const base = resolveServerApiBase(ctx.store);
+      const ur = await fetch(`${base}/admin/users`, {
+        headers: { 'X-Requested-With': 'EmperorLeatherApp', ...(tok ? { Authorization: `Bearer ${tok}` } : {}) },
+      });
+      if (ur.ok) {
+        const uJson = await ur.json();
+        teamUsers = Array.isArray(uJson?.users) ? uJson.users.filter((u) => u && !u.disabled) : [];
+      }
+    }
+  } catch { /* ignore team load error */ } finally {
     hideBusy();
   }
+
+  const stageKeys = Object.keys(STAGE_ACCESS_LABELS);
+  const defaultForRole = (role) => {
+    const r = String(role || '').toLowerCase();
+    if (r === 'admin') return stageKeys;
+    if (r === 'accountant') return ['stage_2_accounting', 'stage_4_after_sales'];
+    if (r === 'packer') return ['stage_1_warehouse', 'stage_3_shipping'];
+    return ['stage_0_create', 'stage_4_after_sales'];
+  };
+
   openDialog({
-    title: '⏱ تنظیمات زمان مجاز مراحل (SLA)',
+    title: '⚙️ تنظیمات گردش‌کار، دسترسی مراحل و بستن خودکار',
     html: `
       <form id="wf-sla-form" class="stack gap-sm">
-        <p class="small muted">در صورت عبور سفارش از این زمان‌ها، هشدار تأخیر برای مدیر و حسابدار نمایش داده می‌شود.</p>
-        <div class="form-grid-2">
-          ${Object.entries(SLA_LABELS).map(([k, lbl]) => `
-            <div class="field">
-              <label for="wf-sla-${esc(k)}">${esc(lbl)}</label>
-              <input class="input ltr" type="text" inputmode="numeric" data-numeric="int" data-min="1" data-max="720" id="wf-sla-${esc(k)}" value="${esc(sla[k] ?? DEFAULT_SLA_CONFIG[k])}" required />
-            </div>
-          `).join('')}
+        ${unassignedStages.length ? `
+          <div class="wf-warn-box">⚠️ هشدار: مراحل بدون مسئول: ${unassignedStages.map((k) => esc(STAGE_ACCESS_LABELS[k] || k)).join('، ')}</div>
+        ` : ''}
+
+        <div class="wf-v2-card stack gap-xs">
+          <strong>⏱ زمان مجاز مراحل (SLA)</strong>
+          <div class="form-grid-2">
+            ${Object.entries(SLA_LABELS).map(([k, lbl]) => `
+              <div class="field">
+                <label for="wf-sla-${esc(k)}">${esc(lbl)}</label>
+                <input class="input ltr" type="text" inputmode="numeric" data-numeric="int" data-min="1" data-max="720" id="wf-sla-${esc(k)}" value="${esc(sla[k] ?? DEFAULT_SLA_CONFIG[k])}" required />
+              </div>
+            `).join('')}
+          </div>
         </div>
+
+        ${isAdmin ? `
+          <div class="wf-v2-card stack gap-xs">
+            <strong>⏳ بستن خودکار سفارش‌های ارسال‌کامل</strong>
+            <div class="small muted">وضعیت کلید محیطی سرور (<code>WORKFLOW_AUTOCLOSE=1</code>): <strong>${autoClose.envEnabled ? 'روشن' : 'خاموش (پیش‌فرض امن)'}</strong></div>
+            <label class="toolbar gap-xs small">
+              <input type="checkbox" id="wf-ac-enabled" ${autoClose.enabled ? 'checked' : ''} />
+              <span>فعال‌بودن قانون بستن خودکار (در صورت روشن‌شدن کلید سرور)</span>
+            </label>
+            <div class="form-grid-2">
+              <div class="field">
+                <label for="wf-ac-scope">محدوده سفارش‌های مشمول</label>
+                <select class="select" id="wf-ac-scope">
+                  ${Object.entries(AUTOCLOSE_SCOPE_LABELS).map(([k, lbl]) => `<option value="${esc(k)}" ${autoClose.scope === k ? 'selected' : ''}>${esc(lbl)}</option>`).join('')}
+                </select>
+              </div>
+              <div class="field">
+                <label for="wf-ac-days">تعداد روز پس از ارسال</label>
+                <input class="input ltr" type="number" min="1" max="90" id="wf-ac-days" value="${esc(autoClose.days)}" />
+              </div>
+              <div class="field">
+                <label for="wf-ac-since">تاریخ شروع (فقط برای حالت «تاریخ دلخواه» — شمسی)</label>
+                <input class="input ltr" id="wf-ac-since" value="${esc(autoClose.sinceDate || '')}" placeholder="مثلاً 1405/01/01" />
+              </div>
+            </div>
+          </div>
+
+          <div class="wf-v2-card stack gap-xs">
+            <strong>🔔 یادآوری‌ها و ساعات سکوت</strong>
+            <div class="wf-v2-grid-2">
+              <div class="field"><label for="wf-rem-app">فاصله یادآوری داخل برنامه (دقیقه)</label><input class="input ltr" type="number" min="5" max="240" id="wf-rem-app" value="${esc(reminders.appIntervalMinutes)}" /></div>
+              <div class="field"><label for="wf-rem-bale">فاصله یادآوری بله (دقیقه)</label><input class="input ltr" type="number" min="10" max="720" id="wf-rem-bale" value="${esc(reminders.baleIntervalMinutes)}" /></div>
+              <div class="field"><label for="wf-rem-qs">شروع ساعت سکوت (تهران)</label><input class="input ltr" type="number" min="0" max="23" id="wf-rem-qs" value="${esc(reminders.quietStartHour)}" /></div>
+              <div class="field"><label for="wf-rem-qe">پایان ساعت سکوت (تهران)</label><input class="input ltr" type="number" min="0" max="23" id="wf-rem-qe" value="${esc(reminders.quietEndHour)}" /></div>
+            </div>
+          </div>
+
+          <div class="wf-v2-card stack gap-xs">
+            <strong>🔐 ماتریس دسترسی مراحل (قابل ویرایش برای مدیر)</strong>
+            <p class="small muted">به‌صورت پیش‌فرض هر کارمند به مرحله نقش خودش وصل است و می‌توانید هر خانه را تغییر دهید.</p>
+            <div class="wf-access-scroll">
+              <table class="wf-access-matrix">
+                <thead>
+                  <tr>
+                    <th>کاربر (نقش)</th>
+                    ${stageKeys.map((k) => `<th>${esc((STAGE_ACCESS_LABELS[k] || k).replace(/^مرحله \S+: /, ''))}</th>`).join('')}
+                  </tr>
+                </thead>
+                <tbody>
+                  ${teamUsers.length ? teamUsers.map((u) => {
+                    const uid = u.id || u.uid || u.email;
+                    const assigned = Array.isArray(stageAccess[uid]) ? stageAccess[uid] : defaultForRole(u.role);
+                    const lockedAdmin = String(u.role || '').toLowerCase() === 'admin';
+                    return `
+                      <tr data-sa-uid="${esc(uid)}">
+                        <td>${esc(u.name || u.email)} <span class="small muted">(${esc(ROLE_LABELS_FA[u.role] || u.role)})</span></td>
+                        ${stageKeys.map((k) => `
+                          <td><input type="checkbox" data-sa-key="${esc(k)}" ${assigned.includes(k) || lockedAdmin ? 'checked' : ''} ${lockedAdmin ? 'disabled' : ''} /></td>
+                        `).join('')}
+                      </tr>
+                    `;
+                  }).join('') : '<tr><td colspan="7" class="muted">کاربر فعالی از سرور دریافت نشد.</td></tr>'}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ` : ''}
+
         <div class="toolbar justify-end">
-          <button type="submit" class="btn btn-primary btn-sm">💾 ذخیره تنظیمات</button>
+          <button type="submit" class="wf-v2-btn-leather">💾 ذخیره تنظیمات</button>
         </div>
       </form>
     `,
@@ -602,11 +861,36 @@ export async function openWorkflowSlaSettingsModal(ctx, { onSaved } = {}) {
         for (const k of Object.keys(SLA_LABELS)) {
           nextSla[k] = Number(body.querySelector(`#wf-sla-${k}`)?.value) || DEFAULT_SLA_CONFIG[k];
         }
+        const payload = { sla: nextSla };
+        if (isAdmin) {
+          payload.autoClose = {
+            enabled: Boolean(body.querySelector('#wf-ac-enabled')?.checked),
+            scope: body.querySelector('#wf-ac-scope')?.value || 'current_year',
+            days: Number(body.querySelector('#wf-ac-days')?.value) || 7,
+            sinceDate: body.querySelector('#wf-ac-since')?.value?.trim() || '',
+          };
+          payload.reminders = {
+            appIntervalMinutes: Number(body.querySelector('#wf-rem-app')?.value) || 10,
+            baleIntervalMinutes: Number(body.querySelector('#wf-rem-bale')?.value) || 60,
+            quietStartHour: Number(body.querySelector('#wf-rem-qs')?.value ?? 22),
+            quietEndHour: Number(body.querySelector('#wf-rem-qe')?.value ?? 8),
+          };
+          const nextAccess = { ...stageAccess };
+          body.querySelectorAll('tr[data-sa-uid]').forEach((row) => {
+            const uid = row.dataset.saUid;
+            const checked = [];
+            row.querySelectorAll('input[data-sa-key]:checked').forEach((ch) => checked.push(ch.dataset.saKey));
+            if (uid && !row.querySelector('input[data-sa-key]')?.disabled) {
+              nextAccess[uid] = checked;
+            }
+          });
+          payload.stageAccess = nextAccess;
+        }
         showBusy('در حال ذخیره...');
         try {
-          const res = await workflowApi.saveSettings(nextSla);
+          const res = await workflowApi.saveSettings(payload);
           if (!res.ok) return showToast(res.data?.error || 'ذخیره تنظیمات ناموفق بود.', 'bad');
-          showToast('زمان‌های مجاز ذخیره شد ✔', 'ok');
+          showToast('تنظیمات گردش‌کار ذخیره شد ✔', 'ok');
           close();
           onSaved?.(res.data.sla);
         } finally {
