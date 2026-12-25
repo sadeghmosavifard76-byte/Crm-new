@@ -38,6 +38,7 @@ let unreadCounts = {}; // scopeKey -> count
 let seenMsgIds = new Set();
 let seededFromState = false;
 let unsubStore = null;
+let unsubExpired = null;
 
 export function normalizeChatAccountName(raw) {
   return String(raw || '')
@@ -684,13 +685,17 @@ export function handleIncomingWorkflowEvent(wf, deps = null) {
   currentBanner = mergeBannerPayload(currentBanner, payload);
   renderBanner(currentBanner);
 
-  if (state?.settings?.alerts?.sound !== false) {
-    playNotificationChime('chat');
-  }
-  try {
-    navigator.vibrate?.([90, 50, 90]);
-  } catch {
-    // ignore unsupported vibration
+  if (state?.settings?.alerts?.enabled !== false) {
+    if (state?.settings?.alerts?.sound !== false) {
+      playNotificationChime('chat');
+    }
+    try {
+      if (state?.settings?.alerts?.vibrate !== false) {
+        navigator.vibrate?.([90, 50, 90]);
+      }
+    } catch {
+      // ignore unsupported vibration
+    }
   }
   triggerBrowserNotification(payload);
   return true;
@@ -857,6 +862,7 @@ export function clearMyTasksSnooze() {
 export function hasBlockingOverlay() {
   if (typeof document === 'undefined') return false;
   const selectors = [
+    '#login-gate',
     '#wf-v2-register-page',
     '#wf-dossier-page',
     '.pp-backdrop',
@@ -1012,6 +1018,9 @@ export async function refreshMyTasks({ triggerAlert = false, reason = '' } = {})
     hideMyTasksFloat();
     return [];
   }
+  if (reason === 'login' && !pollRunning && typeof fetch === 'function') {
+    pollLiveChatEvents().catch(() => {});
+  }
   if (myTasksFetching) {
     myTasksRefreshQueued = true;
     return myTasksItems;
@@ -1098,6 +1107,14 @@ export function startChatAlerts(ctx) {
   if (ctx?.store?.subscribe) {
     unsubStore = ctx.store.subscribe((nextState) => seedAndScanStore(nextState));
   }
+  if (typeof sessionStore.onExpired === 'function' && !unsubExpired) {
+    unsubExpired = sessionStore.onExpired(() => {
+      myTasksItems = [];
+      myTasksLastSig = '';
+      hideMyTasksFloat();
+      hideChatAlertBanner();
+    });
+  }
   if (typeof fetch === 'function') {
     pollLiveChatEvents().catch(() => {});
     refreshMyTasks({ triggerAlert: true, reason: 'login' }).catch(() => {});
@@ -1120,6 +1137,10 @@ export function stopChatAlerts() {
   if (typeof unsubStore === 'function') {
     unsubStore();
     unsubStore = null;
+  }
+  if (typeof unsubExpired === 'function') {
+    unsubExpired();
+    unsubExpired = null;
   }
   if (myTasksVisHandler && typeof document !== 'undefined') {
     document.removeEventListener('visibilitychange', myTasksVisHandler);
