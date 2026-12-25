@@ -1,43 +1,50 @@
 /**
- * صفحه مستقل ثبت سفارش جدید (مرحله ۰ — سریع و کامل)
- * - طراحی موبایل‌اول با چارچوب چرم و کرم امپراطور چرم، راست‌به‌چپ فارسی
- * - محاسبه لحظه‌ای هماهنگ با سرور: نهایی = جمع (تعداد × قیمت) − تخفیف | مانده = نهایی − پرداختی
- * - پشتیبانی از رنگ، سایز، تأمین‌کننده و یادداشت هر ردیف، تخفیف مبلغی/درصدی، کنارگذاشتن بیعانه و آپلود چند رسید
- * - بارگذاری تنبل (lazy dynamic import) تا حجم بارگذاری اولیه ثابت بماند
+ * صفحه مستقل ثبت سفارش جدید (مرحله ۰ — دقیقاً منطبق با طرح مرجع چرم و کرم)
+ * - چیدمان فشرده چندستونه ثابت در عرض ۳۶۰ / ۳۹۰ / ۴۱۲ (بدون شکستن به تک‌ستونی)
+ * - پشتیبانی کامل از حالت تیره، بافت چرم CSS، آیکن‌های SVG (بدون ایموجی) و ارقام فارسی با جداکننده هزارگان
+ * - رفع کامل ۸ خطای اصلی: PAYMENT_METHODS واقعی، آپلود رسید پس از تأیید سرور + دکمه «تلاش دوباره»،
+ *   پیام صادقانه حالت آفلاین، عدم تخصیص کد سفارش محلی، خالی‌بودن پیش‌فرض رنگ/سایز/تأمین‌کننده،
+ *   خطای ردیف بی‌نامِ قیمت‌دار و تأیید قیمت صفر، تأیید خروج روی تغییرات ذخیره‌نشده (Back/Esc)، و طرح‌های تخفیف پلتفرم
  */
 
 import { esc, sessionStore } from '../core/security.js';
-import { faNumber, formatToman, parseAmount, toJalaliISO } from '../core/jalali.js';
-import { toCanonicalPhone, buildAllCustomerProfiles } from '../core/crmEngine.js';
-import { workflowApi, fileToBase64 } from '../core/orderWorkflow.js';
-import { showToast, showBusy, hideBusy } from '../ui/feedback.js';
+import { faNumber, toFaDigits, formatToman, parseAmount, toJalaliISO } from '../core/jalali.js';
 import { PAYMENT_METHODS } from '../core/store.js';
-import { accRepo } from '../core/accountingEngine.js';
+import { toCanonicalPhone, buildAllCustomerProfiles } from '../core/crmEngine.js';
+import { accRepo, computeSharedDiscountBreakdown } from '../core/accountingEngine.js';
+import { workflowApi, fileToBase64, resolveClientWorkflowRole } from '../core/orderWorkflow.js';
 import { getActiveAdapter } from '../services/backendAdapter.js';
+import { fetchProductCovers, fetchProductPhotoBlobUrl } from '../services/productPhotosApi.js';
+import { showToast, showBusy, hideBusy, pushOverlayHistory, clearOverlayHistoryTag } from '../ui/feedback.js';
 
-const ICON_BACK = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>';
-const ICON_CART = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.7 13.4a2 2 0 0 0 2 1.6h9.7a2 2 0 0 0 2-1.6L23 6H6"/></svg>';
-const ICON_USER = '<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zm0 2c-4.4 0-8 2.2-8 5v1h16v-1c0-2.8-3.6-5-8-5z"/></svg>';
-const ICON_BAG = '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>';
-const ICON_TRASH = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>';
-const ICON_CAM = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>';
+const ICON_BACK = '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>';
+const ICON_CART = '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.7 13.4a2 2 0 0 0 2 1.6h9.7a2 2 0 0 0 2-1.6L23 6H6"/></svg>';
+const ICON_USER = '<svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor"><path d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zm0 2c-4.4 0-8 2.2-8 5v1h16v-1c0-2.8-3.6-5-8-5z"/></svg>';
+const ICON_PHONE = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.9.34 1.77.65 2.6a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.48-1.22a2 2 0 0 1 2.11-.45c.83.31 1.7.53 2.6.65A2 2 0 0 1 22 16.92z"/></svg>';
+const ICON_PIN = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 1 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>';
+const ICON_MAIL = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>';
+const ICON_CHEV = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>';
+const ICON_BAG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>';
+const ICON_BAG_LG = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>';
+const ICON_TRASH = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>';
+const ICON_PLUS = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>';
+const ICON_WALLET = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M16 12h2"/></svg>';
+const ICON_PCT = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="19" y1="5" x2="5" y2="19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/></svg>';
+const ICON_IMG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>';
+const ICON_CAM = '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>';
+const ICON_EDIT = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>';
+const ICON_CALC = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="8" y1="6" x2="16" y2="6"/><line x1="8" y1="10" x2="8" y2="10.01"/><line x1="12" y1="10" x2="12" y2="10.01"/><line x1="16" y1="10" x2="16" y2="10.01"/><line x1="8" y1="14" x2="8" y2="14.01"/><line x1="12" y1="14" x2="12" y2="14.01"/><line x1="16" y1="14" x2="16" y2="14.01"/><line x1="8" y1="18" x2="16" y2="18"/></svg>';
+const ICON_CHECK = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
 
+function formatFaGrouping(rawVal) {
+  const s = String(rawVal ?? '').trim();
+  const isNeg = /^[-−]/.test(s);
+  const digits = s.replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/\D/g, '');
+  if (!digits) return isNeg ? '-' : '';
+  return `${isNeg ? '-' : ''}${toFaDigits(Number(digits).toLocaleString('en-US'))}`;
+}
 
-const svg = (d, w = 18) => `<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
-const ICON_PIN = svg('<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>');
-const ICON_PHONE = svg('<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/>');
-const ICON_MAIL = svg('<rect x="3" y="5" width="18" height="14" rx="2"/><polyline points="3 7 12 13 21 7"/>');
-const ICON_PLUS = svg('<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>', 16);
-const ICON_PEN = svg('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>', 16);
-const ICON_WALLET = svg('<path d="M3 7a2 2 0 0 1 2-2h13v4"/><path d="M3 7v11a2 2 0 0 0 2 2h15V9H5a2 2 0 0 1-2-2z"/><circle cx="16.5" cy="14.5" r="1"/>');
-const ICON_TAG = svg('<path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1"/>');
-const ICON_IMG = svg('<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>');
-const ICON_CHEV = svg('<polyline points="6 9 12 15 18 9"/>', 16);
-const ICON_CHECK = svg('<polyline points="20 6 9 17 4 12"/>', 20);
-const ICON_CALC = svg('<rect x="4" y="2" width="16" height="20" rx="2"/><line x1="8" y1="6" x2="16" y2="6"/><line x1="8" y1="11" x2="8.01" y2="11"/><line x1="12" y1="11" x2="12.01" y2="11"/><line x1="16" y1="11" x2="16.01" y2="11"/><line x1="8" y1="16" x2="8.01" y2="16"/><line x1="12" y1="16" x2="12.01" y2="16"/><line x1="16" y1="16" x2="16.01" y2="16"/>', 22);
-const ICON_LOCK = svg('<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>', 14);
-
-function calcTotals(lines, discountInput, discountType, paidVal) {
+export function calcRegisterTotals(lines, discountInput, discountType, paidVal) {
   let subtotal = 0;
   for (const ln of lines) {
     const qty = Math.max(0, Number(ln.qty) || 0);
@@ -54,17 +61,53 @@ function calcTotals(lines, discountInput, discountType, paidVal) {
   return { subtotal, discount, finalAmount, paid, remaining };
 }
 
-function cleanLine(ln, idx, newId) {
-  return {
-    lineId: `${newId}_ln_${idx + 1}`,
-    name: String(ln.name || '').trim(),
-    color: String(ln.color || '').trim(),
-    size: String(ln.size || '').trim(),
-    qty: Math.max(1, Number(ln.qty) || 1),
-    unitPrice: Math.max(0, Number(ln.unitPrice) || 0),
-    supplier: String(ln.supplier || '').trim(),
-    note: String(ln.note || '').trim(),
-  };
+export function buildPaymentMethodOptions(state, accData = null) {
+  const map = new Map(Object.entries(PAYMENT_METHODS));
+  const channels = accData?.settings?.channels || state?.settings?.channels || [];
+  if (Array.isArray(channels)) {
+    for (const ch of channels) {
+      if (ch && ch.key && ch.active !== false && ch.label && !map.has(ch.key)) {
+        map.set(ch.key, String(ch.label));
+      }
+    }
+  }
+  const platforms = state?.settings?.platforms || state?.lists?.platforms || [];
+  if (Array.isArray(platforms)) {
+    for (const p of platforms) {
+      if (typeof p === 'string' && p.trim() && !map.has(p.trim())) {
+        map.set(p.trim(), p.trim());
+      } else if (p && typeof p === 'object' && p.key && p.label && !map.has(p.key)) {
+        map.set(p.key, String(p.label));
+      }
+    }
+  }
+  return Array.from(map.entries());
+}
+
+export function validateRegisterLines(lines, rawUnitInputs = []) {
+  for (let i = 0; i < rawUnitInputs.length; i += 1) {
+    if (/^[-−]/.test(String(rawUnitInputs[i] || '').trim())) {
+      return { ok: false, error: 'قیمت کالا نمی‌تواند منفی باشد.', focusIdx: i, field: 'unitPrice' };
+    }
+  }
+  for (let i = 0; i < lines.length; i += 1) {
+    const ln = lines[i];
+    const name = String(ln.name || '').trim();
+    const price = Number(ln.unitPrice) || 0;
+    const hasExtra = price > 0 || (Number(ln.qty) || 1) > 1 || Boolean(String(ln.note || '').trim() || String(ln.color || '').trim() || String(ln.size || '').trim() || String(ln.supplier || '').trim());
+    if (!name && hasExtra) {
+      return { ok: false, error: `نام محصول در ردیف ${faNumber(i + 1)} خالی است.`, focusIdx: i, field: 'name' };
+    }
+  }
+  const validLines = lines.filter((ln) => String(ln.name || '').trim());
+  if (!validLines.length) {
+    return { ok: false, error: 'حداقل یک کالا با نام وارد کنید.', focusIdx: 0, field: 'name' };
+  }
+  return { ok: true, validLines };
+}
+
+function normProdKey(s) {
+  return String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
 export function openOrderRegisterPage(ctx, { linkOrder = null, prefill = null, onSaved = null } = {}) {
@@ -72,292 +115,680 @@ export function openOrderRegisterPage(ctx, { linkOrder = null, prefill = null, o
   if (existingOverlay) existingOverlay.remove();
 
   const state = ctx.store.getState();
-  const colors = Array.isArray(state.lists?.colors) && state.lists.colors.length ? state.lists.colors : ['مشکی', 'قهوه‌ای', 'عسلی'];
-  const sizes = Array.isArray(state.lists?.sizes) && state.lists.sizes.length ? state.lists.sizes : ['تک‌سایز', '38', '39', '40', '41', '42', '43', '44'];
-  const sellers = Array.isArray(state.lists?.sellers) && state.lists.sellers.length ? state.lists.sellers : [''];
+  const accData = (() => { try { return accRepo.getData(); } catch { return null; } })();
+  const colors = Array.isArray(state.lists?.colors) ? state.lists.colors : [];
+  const sizes = Array.isArray(state.lists?.sizes) ? state.lists.sizes : [];
+  const sellers = Array.isArray(state.lists?.sellers) ? state.lists.sellers : [];
   const suppliers = Array.isArray(state.lists?.suppliers) ? state.lists.suppliers : [];
   const allProfiles = buildAllCustomerProfiles(state);
   const user = sessionStore.getUser?.() || null;
-  const isAdmin = String(user?.role || '').toLowerCase() === 'admin';
-  let discountPlans = [];
-  try { discountPlans = accRepo.listSharedDiscountPlans?.() || []; } catch { discountPlans = []; }
+  const wfRole = resolveClientWorkflowRole(ctx.store.getRoleState?.() || user);
+  const isAdmin = wfRole === 'admin';
+  const paymentOptions = buildPaymentMethodOptions(state, accData);
+  const discountPlans = (() => {
+    try { return accRepo.listSharedDiscountPlans() || []; } catch { return []; }
+  })();
+  const orderDate = toJalaliISO();
 
-  const newLine = (seed = {}) => ({
-    lineId: `ln_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-    name: seed.name || '',
-    color: seed.color || '',
-    size: seed.size || '',
-    qty: 1,
-    unitPrice: Number(seed.unitPrice || 0) || 0,
-    supplier: seed.supplier || '',
-    note: '',
-    showNote: false,
-  });
-  const lines = [newLine({
-    name: linkOrder?.product || prefill?.product || '',
-    color: prefill?.color || '',
-    size: prefill?.size || '',
-    unitPrice: Number(linkOrder?.amount || prefill?.amount || 0) || 0,
-  })];
+  const customer = {
+    phone: String(linkOrder?.phone || prefill?.phone || '').trim(),
+    name: String(linkOrder?.name || prefill?.customerName || '').trim(),
+    city: String(linkOrder?.city || prefill?.city || '').trim(),
+    postal: String(linkOrder?.postal_code || prefill?.postal_code || '').trim(),
+    address: String(linkOrder?.address || prefill?.address || '').trim(),
+  };
+
+  // رنگ، سایز و تأمین‌کننده به‌صورت پیش‌فرض خالی هستند (هیچ گزینهٔ اولی بی‌صدا انتخاب نمی‌شود)
+  const lines = [
+    {
+      lineId: `ln_${Date.now()}_0`,
+      name: linkOrder?.product || prefill?.product || '',
+      color: prefill?.color || '',
+      size: prefill?.size || '',
+      qty: 1,
+      unitPrice: Number(linkOrder?.amount || prefill?.amount || 0) || 0,
+      supplier: prefill?.supplier || '',
+      note: '',
+      noteOpen: false,
+    },
+  ];
+
   const receiptFiles = [];
   const previewUrls = [];
+  const productCoverUrls = new Map();
+  let productCoversByName = new Map();
+  let failedReceipts = [];
+  let savedOrderObj = null;
+  let serverConfirmed = false;
+  let isSubmitting = false;
+  let submittedDone = false;
+  let confirmResolver = null;
+  let allowHistoryPop = false;
+
+  const initialSnapshot = JSON.stringify({
+    customer,
+    lines: lines.map((l) => ({ n: l.name, c: l.color, s: l.size, q: l.qty, p: l.unitPrice, sup: l.supplier, nt: l.note })),
+    paid: String(parseAmount(linkOrder?.amount || '')),
+    disc: '0',
+    note: linkOrder ? 'ثبت‌شده از سفارش لینکی' : '',
+  });
 
   const overlay = document.createElement('div');
   overlay.id = 'wf-v2-register-page';
-  overlay.className = 'wf-v2-overlay rg-page';
+  overlay.className = 'wf-v2-overlay ro-page';
   overlay.setAttribute('role', 'dialog');
   overlay.setAttribute('aria-modal', 'true');
   overlay.setAttribute('aria-label', 'ثبت سفارش جدید');
-
-  const optionList = (list, current, emptyLabel) => {
-    const arr = Array.from(new Set([...(list || []), ...(current ? [current] : [])]));
-    return `<option value="">${esc(emptyLabel)}</option>${arr.map((x) => `<option value="${esc(x)}" ${x === current ? 'selected' : ''}>${esc(x)}</option>`).join('')}`;
-  };
-
-  const renderLinesHtml = () => lines.map((ln, idx) => `
-    <div class="rg-prod" data-reg-line="${idx}">
-      <div class="rg-prod-thumb" aria-hidden="true">${ICON_BAG}</div>
-      <div class="rg-prod-main">
-        <input class="input rg-in" data-ln-f="name" data-idx="${idx}" value="${esc(ln.name)}" placeholder="نام محصول *" aria-label="نام محصول" />
-        <input class="input rg-in rg-in-sm" list="reg-sups-list" data-ln-f="supplier" data-idx="${idx}" value="${esc(ln.supplier)}" placeholder="تأمین‌کننده / انبار خودمان" aria-label="تأمین‌کننده" />
-        <div class="rg-prod-opts">
-          <select class="select rg-sel" data-ln-f="color" data-idx="${idx}" aria-label="رنگ">${optionList(colors, ln.color, 'رنگ')}</select>
-          <select class="select rg-sel" data-ln-f="size" data-idx="${idx}" aria-label="سایز">${optionList(sizes, ln.size, 'سایز')}</select>
-          <button type="button" class="rg-chip" data-ln-note-toggle="${idx}" title="افزودن یادداشت برای این کالا" aria-label="افزودن یادداشت برای این کالا">${ICON_PEN}</button>
-        </div>
-        <input class="input rg-in rg-in-sm" data-ln-f="note" data-idx="${idx}" value="${esc(ln.note)}" placeholder="یادداشت کالا" ${ln.showNote || ln.note ? '' : 'hidden'} />
-      </div>
-      <div class="rg-prod-side">
-        <button type="button" class="wf-l-trash-btn" data-reg-rm="${idx}" aria-label="حذف محصول" ${lines.length > 1 ? '' : 'disabled'}>${ICON_TRASH}</button>
-        <input class="input rg-in rg-price ltr" type="text" inputmode="numeric" data-toman-input data-ln-f="unitPrice" data-idx="${idx}" value="${ln.unitPrice ? esc(ln.unitPrice) : ''}" placeholder="قیمت (تومان)" aria-label="قیمت فروش واحد" />
-        <div class="wf-l-qty-step" aria-label="تعداد">
-          <button type="button" class="wf-l-qty-btn" data-qty-dec="${idx}" aria-label="کاهش تعداد">−</button>
-          <input class="wf-l-qty-val ltr" type="text" inputmode="numeric" data-numeric="int" data-min="1" data-max="999" data-ln-f="qty" data-idx="${idx}" value="${esc(ln.qty)}" aria-label="تعداد" />
-          <button type="button" class="wf-l-qty-btn" data-qty-inc="${idx}" aria-label="افزایش تعداد">+</button>
-        </div>
-      </div>
-    </div>
-  `).join('');
-
-  const discountOptions = `
-    <option value="amount">مبلغی (تومان)</option>
-    <option value="percent">درصدی (٪)</option>
-    ${discountPlans.map((pl) => `<option value="plan:${esc(pl.id)}" data-share-bp="${Number(pl.platformShareBp) || 0}">${esc(pl.name)} (${faNumber((Number(pl.platformShareBp) || 0) / 100)}٪)</option>`).join('')}`;
-
-  overlay.innerHTML = `
-    <datalist id="reg-sups-list">${suppliers.map((x) => `<option value="${esc(x)}"></option>`).join('')}</datalist>
-
-    <header class="wf-l-header">
-      <div class="wf-l-status-wrap">
-        <span class="wf-l-cart-badge" aria-hidden="true">${ICON_CART}<span class="wf-l-cart-count" id="reg-cart-count">${faNumber(lines.length)}</span></span>
-        <span class="wf-l-status-pill"><span class="wf-l-status-dot is-warn"></span>در حال ثبت</span>
-      </div>
-      <div class="wf-l-header-center">
-        <h2 class="wf-v2-header-title">ثبت سفارش</h2>
-        <div class="wf-v2-header-sub">سریع و کامل</div>
-      </div>
-      <button type="button" class="wf-l-back-btn" id="reg-close-btn" aria-label="بازگشت">${ICON_BACK}</button>
-    </header>
-
-    <form id="reg-order-form" class="wf-v2-body rg-body" novalidate>
-      <button type="button" class="rg-cust" id="reg-cust-card" aria-haspopup="dialog">
-        <span class="rg-cust-empty" id="reg-cust-empty">${ICON_USER}<strong>انتخاب یا افزودن مشتری</strong></span>
-        <span class="rg-cust-grid" id="reg-cust-grid" hidden>
-          <span class="rg-cust-col">
-            <span class="rg-cust-row"><b id="reg-cc-name"></b></span>
-            <span class="rg-cust-row ltr-text">${ICON_PHONE}<span id="reg-cc-phone"></span></span>
-          </span>
-          <span class="rg-cust-col">
-            <span class="rg-cust-row">${ICON_PIN}<span id="reg-cc-addr"></span></span>
-            <span class="rg-cust-row ltr-text">${ICON_MAIL}<span id="reg-cc-postal"></span></span>
-          </span>
-        </span>
-      </button>
-      <div class="small muted rg-match" id="reg-cust-match"></div>
-
-      <details class="rg-sec" open>
-        <summary class="rg-sec-head"><span class="rg-sec-title">${ICON_BAG.replace('width="26" height="26"', 'width="18" height="18"')} محصولات سفارش (<span id="reg-lines-count">${faNumber(lines.length)}</span>)</span><span class="rg-chev">${ICON_CHEV}</span></summary>
-        <div class="rg-sec-body">
-          <div id="reg-lines-wrap" class="rg-lines">${renderLinesHtml()}</div>
-          <button type="button" class="wf-l-add-prod-btn" id="reg-add-line">${ICON_PLUS} افزودن محصول</button>
-        </div>
-      </details>
-
-      <div class="rg-pair">
-        <section class="rg-box">
-          <div class="rg-box-head">${ICON_WALLET} مبلغ پرداختی</div>
-          <input class="input rg-big ltr" id="reg-paid" type="text" inputmode="numeric" data-toman-input value="${esc(linkOrder?.amount || '')}" placeholder="0" aria-label="پرداخت‌شده / بیعانه (تومان)" />
-          <select class="select rg-sel" id="reg-pay-method" aria-label="روش پرداخت">
-            ${Object.entries(PAYMENT_METHODS).map(([k, lbl]) => `<option value="${esc(k)}">${esc(lbl)}</option>`).join('')}
-          </select>
-        </section>
-        <section class="rg-box">
-          <div class="rg-box-head">${ICON_TAG} تخفیف</div>
-          <select class="select rg-sel" id="reg-discount-type" aria-label="نوع تخفیف">${discountOptions}</select>
-          <input class="input rg-big ltr" id="reg-discount" type="text" inputmode="numeric" data-toman-input value="" placeholder="0" aria-label="مقدار تخفیف" />
-        </section>
-      </div>
-
-      <section class="rg-box rg-wide">
-        <div class="rg-box-head">${ICON_IMG} رسید و پرداخت</div>
-        <div class="rg-rcpt" id="reg-receipt-row">
-          <div id="reg-receipt-thumbs" class="rg-rcpt-thumbs"></div>
-          <label class="wf-l-upload-tile" for="reg-receipt">
-            ${ICON_CAM}
-            <span>افزودن عکس</span>
-            <input type="file" id="reg-receipt" accept="image/jpeg,image/png,image/webp,application/pdf" multiple />
-          </label>
-        </div>
-        <label class="wf-l-check small">
-          <input type="checkbox" id="reg-hold-deposit" />
-          <span><strong>کنارگذاشته / منتظر تسویه</strong> (تا تسویه کامل به انبار نرود)</span>
-        </label>
-      </section>
-
-      <section class="rg-box rg-wide">
-        <div class="rg-box-head">${ICON_PEN} توضیحات سفارش</div>
-        <textarea class="textarea rg-note" id="reg-note" rows="2" placeholder="توضیحات تکمیلی را اینجا بنویسید..." aria-label="توضیحات تکمیلی">${esc(linkOrder ? 'ثبت‌شده از سفارش لینکی' : '')}</textarea>
-        <div class="rg-seller">
-          <span class="small muted">${isAdmin ? '' : ICON_LOCK + ' '}فروشنده:</span>
-          <input class="input rg-in rg-in-sm" list="reg-sellers-list" id="reg-seller" value="${esc(linkOrder?.seller || user?.name || sellers[0] || '')}" ${isAdmin ? '' : 'readonly'} aria-label="فروشنده مسئول" />
-          <datalist id="reg-sellers-list">${sellers.map((x) => `<option value="${esc(x)}"></option>`).join('')}</datalist>
-        </div>
-      </section>
-
-      <div class="rg-sum" id="reg-summary">
-        <span>جمع: <b id="reg-sum-sub">۰</b></span>
-        <span>تخفیف: <b id="reg-sum-disc">۰</b></span>
-        <span class="is-remaining">مانده: <b id="reg-sum-rem">۰</b></span>
-        <span class="rg-sum-hidden" hidden><b id="reg-sum-final"></b><b id="reg-sum-paid"></b></span>
-      </div>
-    </form>
-
-    <div class="rg-sheet-wrap" id="reg-cust-sheet" hidden>
-      <div class="rg-backdrop" data-sheet-close></div>
-      <div class="rg-sheet" role="dialog" aria-modal="true" aria-label="اطلاعات مشتری">
-        <div class="rg-sheet-title">اطلاعات مشتری و ارسال</div>
-        <div class="small muted">با وارد کردن شماره، سوابق مشتری خودکار پر می‌شود.</div>
-        <div class="rg-sheet-grid">
-          <div class="field"><label for="reg-phone">شماره تماس *</label>
-            <input class="input ltr" id="reg-phone" inputmode="tel" value="${esc(linkOrder?.phone || prefill?.phone || '')}" placeholder="0912..." /></div>
-          <div class="field"><label for="reg-name">نام و نام خانوادگی *</label>
-            <input class="input" id="reg-name" value="${esc(linkOrder?.name || prefill?.customerName || '')}" placeholder="نام مشتری" /></div>
-          <div class="field"><label for="reg-city">شهر *</label>
-            <input class="input" id="reg-city" value="${esc(linkOrder?.city || prefill?.city || '')}" placeholder="مثلاً تهران" /></div>
-          <div class="field"><label for="reg-postal">کد پستی</label>
-            <input class="input ltr" id="reg-postal" inputmode="numeric" maxlength="10" value="${esc(linkOrder?.postal_code || prefill?.postal_code || '')}" placeholder="10 رقم" /></div>
-        </div>
-        <div class="field"><label for="reg-address">آدرس کامل</label>
-          <textarea class="textarea" id="reg-address" rows="2" placeholder="خیابان، کوچه، پلاک، واحد...">${esc(linkOrder?.address || prefill?.address || '')}</textarea></div>
-        <button type="button" class="wf-v2-btn-leather rg-sheet-ok" id="reg-sheet-ok">تأیید</button>
-      </div>
-    </div>
-
-    <footer class="wf-v2-footer">
-      <div class="wf-v2-footer-inner">
-        <button type="submit" form="reg-order-form" class="wf-v2-btn-leather" id="reg-submit-btn">${ICON_CHECK} ثبت سفارش نهایی</button>
-        <div class="wf-l-footer-total">
-          <span class="lbl">جمع کل</span>
-          <span class="val" id="reg-foot-final">۰ تومان</span>
-        </div>
-      </div>
-    </footer>
-  `;
-
-  document.body.appendChild(overlay);
-  const wireNumeric = (root = overlay) => {
-    import('../ui/numericInput.js').then((m) => m.enhanceNumericInputs(root)).catch(() => {});
-    import('../ui/jalaliPicker.js').then((m) => m.attachTomanFormatter(root)).catch(() => {});
-  };
-  wireNumeric();
-
-  const $ = (sel) => overlay.querySelector(sel);
-  const linesWrap = $('#reg-lines-wrap');
-  const discountEl = $('#reg-discount');
-  const discountTypeEl = $('#reg-discount-type');
-  const paidEl = $('#reg-paid');
-  const payMethodEl = $('#reg-pay-method');
-  const holdEl = $('#reg-hold-deposit');
-  const phoneEl = $('#reg-phone');
-  const nameEl = $('#reg-name');
-  const cityEl = $('#reg-city');
-  const postalEl = $('#reg-postal');
-  const addrEl = $('#reg-address');
-  const matchEl = $('#reg-cust-match');
-  const rcptInput = $('#reg-receipt');
-  const rcptThumbs = $('#reg-receipt-thumbs');
-  const sheetEl = $('#reg-cust-sheet');
-
-  const discountMode = () => {
-    const v = String(discountTypeEl.value || 'amount');
-    if (v.startsWith('plan:')) {
-      const opt = discountTypeEl.selectedOptions?.[0];
-      return { kind: 'amount', planId: v.slice(5), shareBp: Math.max(0, Math.min(10000, Math.trunc(Number(opt?.dataset?.shareBp) || 0))) };
-    }
-    return { kind: v === 'percent' ? 'percent' : 'amount', planId: '', shareBp: 0 };
-  };
-  const currentTotals = () => calcTotals(lines, parseAmount(discountEl.value), discountMode().kind, parseAmount(paidEl.value));
-
-  const refreshCustCard = () => {
-    const name = nameEl.value.trim();
-    const phone = phoneEl.value.trim();
-    const has = Boolean(name || phone);
-    $('#reg-cust-empty').hidden = has;
-    $('#reg-cust-grid').hidden = !has;
-    $('#reg-cc-name').textContent = name || 'بدون نام';
-    $('#reg-cc-phone').textContent = phone || '—';
-    const addr = [cityEl.value.trim(), addrEl.value.trim()].filter(Boolean).join('، ');
-    $('#reg-cc-addr').textContent = addr || 'آدرس ثبت نشده';
-    $('#reg-cc-postal').textContent = postalEl.value.trim() || '—';
-  };
-  const openSheet = () => { sheetEl.hidden = false; setTimeout(() => (phoneEl.value ? nameEl : phoneEl).focus(), 30); };
-  const closeSheet = () => { sheetEl.hidden = true; refreshCustCard(); };
-  $('#reg-cust-card').addEventListener('click', openSheet);
-  $('#reg-sheet-ok').addEventListener('click', closeSheet);
-  sheetEl.querySelectorAll('[data-sheet-close]').forEach((el) => el.addEventListener('click', closeSheet));
-  [phoneEl, nameEl, cityEl, postalEl, addrEl].forEach((el) => el.addEventListener('input', refreshCustCard));
-
-  const updateCounters = () => {
-    const cnt = faNumber(lines.length);
-    const lc = $('#reg-lines-count');
-    const cc = $('#reg-cart-count');
-    if (lc) lc.textContent = cnt;
-    if (cc) cc.textContent = cnt;
-  };
-
-  const updateSummary = () => {
-    const t = currentTotals();
-    $('#reg-sum-sub').textContent = formatToman(t.subtotal);
-    $('#reg-sum-disc').textContent = formatToman(t.discount);
-    $('#reg-sum-final').textContent = formatToman(t.finalAmount);
-    $('#reg-foot-final').textContent = formatToman(t.finalAmount);
-    $('#reg-sum-paid').textContent = formatToman(t.paid);
-    $('#reg-sum-rem').textContent = formatToman(t.remaining);
-  };
 
   const revokePreviews = () => {
     while (previewUrls.length) {
       try { URL.revokeObjectURL(previewUrls.pop()); } catch { /* ignore */ }
     }
   };
+  const revokeCovers = () => {
+    for (const u of productCoverUrls.values()) {
+      try { URL.revokeObjectURL(u); } catch { /* ignore */ }
+    }
+    productCoverUrls.clear();
+  };
+
+  const getPaidRaw = () => overlay.querySelector('#reg-paid')?.value || '';
+  const getDiscRaw = () => overlay.querySelector('#reg-discount')?.value || '';
+  const getNoteRaw = () => overlay.querySelector('#reg-note')?.value || '';
+
+  const isDirty = () => {
+    if (submittedDone) return false;
+    if (receiptFiles.length > 0) return true;
+    const cur = JSON.stringify({
+      customer,
+      lines: lines.map((l) => ({ n: l.name, c: l.color, s: l.size, q: l.qty, p: l.unitPrice, sup: l.supplier, nt: l.note })),
+      paid: String(parseAmount(getPaidRaw())),
+      disc: String(parseAmount(getDiscRaw())),
+      note: getNoteRaw().trim(),
+    });
+    return cur !== initialSnapshot;
+  };
+
+  const askConfirm = ({ title, message, confirmText = 'تأیید', cancelText = 'انصراف' }) => new Promise((resolve) => {
+    const bd = overlay.querySelector('#reg-confirm-bd');
+    const tEl = overlay.querySelector('#reg-confirm-title');
+    const mEl = overlay.querySelector('#reg-confirm-msg');
+    const okBtn = overlay.querySelector('#reg-confirm-ok');
+    const caBtn = overlay.querySelector('#reg-confirm-cancel');
+    if (!bd || !okBtn || !caBtn) { resolve(true); return; }
+    tEl.textContent = title;
+    mEl.textContent = message;
+    okBtn.textContent = confirmText;
+    caBtn.textContent = cancelText;
+    bd.hidden = false;
+    confirmResolver = (val) => {
+      bd.hidden = true;
+      confirmResolver = null;
+      resolve(val);
+    };
+  });
+
+  const doCloseImmediate = ({ fromPopState = false } = {}) => {
+    document.removeEventListener('keydown', onKeyDown);
+    window.removeEventListener('popstate', onPopState);
+    revokePreviews();
+    revokeCovers();
+    overlay.remove();
+    if (!fromPopState) {
+      clearOverlayHistoryTag();
+    }
+  };
+
+  const requestClose = async ({ fromPopState = false } = {}) => {
+    if (confirmResolver) {
+      confirmResolver(false);
+      if (fromPopState) pushOverlayHistory('order-register');
+      return;
+    }
+    const custSheet = overlay.querySelector('#reg-cust-sheet-bd');
+    if (custSheet && !custSheet.hidden) {
+      custSheet.hidden = true;
+      if (fromPopState) pushOverlayHistory('order-register');
+      return;
+    }
+    if (failedReceipts.length > 0 && savedOrderObj) {
+      const ok = await askConfirm({
+        title: 'آپلود رسید کامل نشده است',
+        message: 'هنوز رسیدها روی سرور آپلود نشده‌اند. بدون تکمیل آپلود خارج شوید؟',
+        confirmText: 'خروج بدون آپلود',
+        cancelText: 'بازگشت و تلاش دوباره',
+      });
+      if (!ok) {
+        if (fromPopState) pushOverlayHistory('order-register');
+        return;
+      }
+      doCloseImmediate({ fromPopState });
+      return;
+    }
+    if (isDirty()) {
+      const ok = await askConfirm({
+        title: 'تغییرات ذخیره نشده‌اند',
+        message: 'اطلاعات فرم هنوز ثبت نشده است. می‌خواهید بدون ذخیره خارج شوید؟',
+        confirmText: 'خروج بدون ذخیره',
+        cancelText: 'ادامه ویرایش',
+      });
+      if (!ok) {
+        if (fromPopState) pushOverlayHistory('order-register');
+        return;
+      }
+    }
+    doCloseImmediate({ fromPopState });
+  };
+
+  const onKeyDown = (ev) => {
+    if (ev.key === 'Escape') {
+      ev.preventDefault();
+      requestClose();
+    }
+  };
+  const onPopState = () => {
+    if (allowHistoryPop) return;
+    requestClose({ fromPopState: true });
+  };
+  document.addEventListener('keydown', onKeyDown);
+  window.addEventListener('popstate', onPopState);
+  pushOverlayHistory('order-register');
+
+  const renderCustomerCardHtml = () => {
+    const hasCust = Boolean(customer.name || customer.phone || customer.city || customer.address);
+    if (!hasCust) {
+      return `
+        <span class="ro-cust-avatar" aria-hidden="true">${ICON_USER}</span>
+        <div class="ro-cust-text">
+          <span class="ro-cust-empty-lbl">انتخاب یا افزودن مشتری</span>
+          <span class="ro-cust-empty-sub">برای وارد کردن تلفن، نام، شهر و آدرس لمس کنید</span>
+        </div>
+        <span class="ro-cust-ico" aria-hidden="true">${ICON_CHEV}</span>
+      `;
+    }
+    const addrText = [customer.city, customer.address].filter(Boolean).join('، ') || 'بدون آدرس';
+    const postText = customer.postal ? toFaDigits(customer.postal) : 'کد پستی ثبت نشده';
+    return `
+      <div class="ro-cust-col">
+        <span class="ro-cust-avatar" aria-hidden="true">${ICON_USER}</span>
+        <div class="ro-cust-text">
+          <span class="ro-cust-line"><span>${esc(customer.name || 'مشتری جدید')}</span></span>
+          <span class="ro-cust-line is-sub"><span class="ro-cust-ico">${ICON_PHONE}</span><span>${esc(customer.phone ? toFaDigits(customer.phone) : 'بدون تلفن')}</span></span>
+        </div>
+      </div>
+      <span class="ro-cust-div" aria-hidden="true"></span>
+      <div class="ro-cust-col">
+        <div class="ro-cust-text">
+          <span class="ro-cust-line"><span class="ro-cust-ico">${ICON_PIN}</span><span>${esc(addrText)}</span></span>
+          <span class="ro-cust-line is-sub"><span class="ro-cust-ico">${ICON_MAIL}</span><span>${esc(postText)}</span></span>
+        </div>
+      </div>
+    `;
+  };
+
+  const renderLinesHtml = () => lines.map((ln, idx) => {
+    const coverUrl = productCoverUrls.get(normProdKey(ln.name)) || '';
+    const colorOpts = colors.map((c) => `<option value="${esc(c)}" ${ln.color === c ? 'selected' : ''}>${esc(c)}</option>`).join('');
+    const sizeOpts = sizes.map((s) => `<option value="${esc(s)}" ${ln.size === s ? 'selected' : ''}>${esc(toFaDigits(s))}</option>`).join('');
+    const supOpts = suppliers.map((s) => `<option value="${esc(s)}" ${ln.supplier === s ? 'selected' : ''}>${esc(s)}</option>`).join('');
+    const extraColor = ln.color && !colors.includes(ln.color) ? `<option value="${esc(ln.color)}" selected>${esc(ln.color)}</option>` : '';
+    const extraSize = ln.size && !sizes.includes(ln.size) ? `<option value="${esc(ln.size)}" selected>${esc(ln.size)}</option>` : '';
+    const extraSup = ln.supplier && !suppliers.includes(ln.supplier) ? `<option value="${esc(ln.supplier)}" selected>${esc(ln.supplier)}</option>` : '';
+    return `
+      <div class="ro-prod-card" data-reg-line="${idx}">
+        <div class="ro-prod-grid">
+          <div class="ro-prod-thumb" data-prod-thumb="${idx}" aria-hidden="true">
+            ${coverUrl ? `<img src="${coverUrl}" alt="${esc(ln.name || 'محصول')}" />` : ICON_BAG_LG}
+          </div>
+          <div class="ro-prod-mid">
+            <input class="ro-input is-name" data-ln-f="name" data-idx="${idx}" value="${esc(ln.name)}" placeholder="نام محصول *" />
+            <select class="ro-select is-sup" data-ln-f="supplier" data-idx="${idx}" aria-label="تأمین‌کننده">
+              <option value="">تأمین‌کننده: —</option>
+              ${supOpts}${extraSup}
+            </select>
+            <div class="ro-qty-row">
+              <div class="ro-qty-step" aria-label="تعداد">
+                <button type="button" class="ro-qty-btn" data-qty-dec="${idx}" aria-label="کاهش تعداد">−</button>
+                <input class="ro-qty-val ltr" type="text" inputmode="numeric" data-numeric="int" data-min="1" data-max="999" data-ln-f="qty" data-idx="${idx}" value="${esc(toFaDigits(String(ln.qty)))}" />
+                <button type="button" class="ro-qty-btn" data-qty-inc="${idx}" aria-label="افزایش تعداد">+</button>
+              </div>
+              <span class="ro-mini-lbl">عدد</span>
+            </div>
+          </div>
+          <div class="ro-prod-end">
+            <div class="ro-prod-end-top">
+              <span class="ro-mini-lbl">قیمت (تومان)</span>
+              ${lines.length > 1
+                ? `<button type="button" class="ro-trash-btn" data-reg-rm="${idx}" aria-label="حذف محصول">${ICON_TRASH}</button>`
+                : ''}
+            </div>
+            <input class="ro-input is-price" type="text" inputmode="numeric" data-toman-input data-ln-f="unitPrice" data-idx="${idx}" value="${ln.unitPrice ? esc(formatFaGrouping(ln.unitPrice)) : ''}" placeholder="۰" />
+          </div>
+        </div>
+        <div class="ro-prod-meta-row">
+          <select class="ro-meta-sel" data-ln-f="color" data-idx="${idx}" aria-label="رنگ">
+            <option value="">رنگ: —</option>
+            ${colorOpts}${extraColor}
+          </select>
+          <select class="ro-meta-sel" data-ln-f="size" data-idx="${idx}" aria-label="سایز">
+            <option value="">سایز: —</option>
+            ${sizeOpts}${extraSize}
+          </select>
+          <button type="button" class="ro-note-toggle ${ln.noteOpen || ln.note ? 'is-open' : ''}" data-note-toggle="${idx}">＋ یادداشت</button>
+        </div>
+        <div class="ro-note-wrap" data-note-wrap="${idx}" ${ln.noteOpen || ln.note ? '' : 'hidden'}>
+          <input class="ro-input" data-ln-f="note" data-idx="${idx}" value="${esc(ln.note)}" placeholder="یادداشت این محصول..." />
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  const defaultSeller = String(linkOrder?.seller || user?.name || sellers[0] || '').trim();
+  const sellerOptions = Array.from(new Set([defaultSeller, ...sellers].filter(Boolean)));
+  const sellerControlHtml = isAdmin
+    ? `<select class="ro-select" id="reg-seller">${sellerOptions.map((s) => `<option value="${esc(s)}" ${s === defaultSeller ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>`
+    : `<input class="ro-input" id="reg-seller" value="${esc(defaultSeller)}" readonly />`;
+
+  overlay.innerHTML = `
+    <header class="ro-header">
+      <div class="ro-header-status">
+        <span class="ro-cart-badge" aria-hidden="true">${ICON_CART}<span class="ro-cart-count" id="reg-cart-count">${faNumber(lines.length)}</span></span>
+        <span class="ro-status-pill"><span class="ro-status-dot is-warn"></span>در حال ثبت</span>
+      </div>
+      <div class="ro-header-center">
+        <h2 class="ro-header-title">ثبت سفارش</h2>
+        <div class="ro-header-sub">سریع و کامل</div>
+      </div>
+      <button type="button" class="ro-back-circle" id="reg-close-btn" aria-label="بازگشت">${ICON_BACK}</button>
+    </header>
+
+    <form id="reg-order-form" class="ro-body" novalidate>
+      <button type="button" class="ro-cust-card ${customer.name || customer.phone || customer.city || customer.address ? '' : 'is-empty'}" id="reg-cust-card" aria-label="ویرایش اطلاعات مشتری">
+        ${renderCustomerCardHtml()}
+      </button>
+
+      <details class="ro-section" open>
+        <summary class="ro-sec-head">
+          <span class="ro-sec-title">${ICON_BAG} <span>محصولات سفارش (<span id="reg-lines-count">${faNumber(lines.length)}</span>)</span></span>
+          <span class="ro-sec-chev" aria-hidden="true">${ICON_CHEV}</span>
+        </summary>
+        <div class="ro-sec-body">
+          <div id="reg-lines-wrap" class="ro-lines-stack">${renderLinesHtml()}</div>
+          <button type="button" class="ro-add-prod-btn" id="reg-add-line">${ICON_PLUS} <span>افزودن محصول</span></button>
+        </div>
+      </details>
+
+      <div class="ro-split-2">
+        <section class="ro-split-card">
+          <div class="ro-split-head">
+            <span class="ro-split-ico" aria-hidden="true">${ICON_WALLET}</span>
+            <span>مبلغ پرداختی</span>
+          </div>
+          <div class="ro-split-body">
+            <div class="ro-amount-box">
+              <input class="ro-input is-big" id="reg-paid" type="text" inputmode="numeric" data-toman-input value="${linkOrder?.amount ? esc(formatFaGrouping(linkOrder.amount)) : ''}" placeholder="۰" aria-label="مبلغ پرداختی به تومان" />
+              <span class="ro-amount-unit">تومان</span>
+            </div>
+            <select class="ro-select" id="reg-pay-method" aria-label="روش پرداخت">
+              ${paymentOptions.map(([k, lbl]) => `<option value="${esc(k)}">${esc(lbl)}</option>`).join('')}
+            </select>
+          </div>
+        </section>
+
+        <section class="ro-split-card">
+          <div class="ro-split-head">
+            <span class="ro-split-ico" aria-hidden="true">${ICON_PCT}</span>
+            <span>تخفیف</span>
+          </div>
+          <div class="ro-split-body">
+            <select class="ro-select" id="reg-discount-type" aria-label="نوع محاسبه تخفیف">
+              <option value="amount">مبلغی (تومان)</option>
+              <option value="percent">درصدی (%)</option>
+            </select>
+            <div class="ro-amount-box">
+              <input class="ro-input is-big" id="reg-discount" type="text" inputmode="numeric" data-toman-input value="۰" aria-label="مقدار تخفیف" />
+              <span class="ro-amount-unit" id="reg-disc-unit">تومان</span>
+            </div>
+            <select class="ro-select" id="reg-discount-plan" aria-label="طرح تخفیف پلتفرم">
+              <option value="cash" data-share-bp="0">نقدی عادی (سهم ۰٪)</option>
+              ${discountPlans.map((p) => `<option value="${esc(p.id)}" data-share-bp="${Number(p.platformShareBp) || 0}" data-plat="${esc(p.platform || '')}">${esc(p.name)} (${faNumber((Number(p.platformShareBp) || 0) / 100)}٪)</option>`).join('')}
+            </select>
+          </div>
+        </section>
+      </div>
+      <div class="ro-disc-preview" id="reg-discount-preview" hidden></div>
+
+      <section class="ro-section">
+        <div class="ro-sec-head">
+          <span class="ro-sec-title">${ICON_IMG} <span>رسید و پرداخت</span></span>
+          <span class="ro-sec-subtag">مخفی از بسته‌بند</span>
+        </div>
+        <div class="ro-sec-body">
+          <div class="ro-rcpt-strip" id="reg-receipt-row">
+            <div id="reg-receipt-thumbs" class="ro-rcpt-strip"></div>
+            <label class="ro-upload-tile" for="reg-receipt">
+              ${ICON_CAM}
+              <span>افزودن عکس</span>
+              <input type="file" id="reg-receipt" accept="image/jpeg,image/png,image/webp,application/pdf" multiple />
+            </label>
+          </div>
+          <div class="ro-rcpt-fail-bar" id="reg-rcpt-fail" hidden>
+            <span id="reg-rcpt-fail-txt">آپلود برخی رسیدها انجام نشد.</span>
+            <button type="button" class="ro-retry-btn" id="reg-retry-upload-btn">تلاش دوباره</button>
+          </div>
+          <label class="ro-check-line">
+            <input type="checkbox" id="reg-hold-deposit" />
+            <span>کنارگذاشته / منتظر تسویه (تا تسویه به صف فوری انبار نرود)</span>
+          </label>
+        </div>
+      </section>
+
+      <section class="ro-section">
+        <div class="ro-sec-head">
+          <span class="ro-sec-title">${ICON_EDIT} <span>توضیحات سفارش</span></span>
+        </div>
+        <div class="ro-sec-body">
+          <textarea class="ro-textarea" id="reg-note" rows="2" placeholder="توضیحات تکمیلی را اینجا بنویسید...">${esc(linkOrder ? 'ثبت‌شده از سفارش لینکی' : '')}</textarea>
+          <div class="ro-seller-row">
+            <span>فروشنده:</span>
+            ${sellerControlHtml}
+          </div>
+        </div>
+      </section>
+
+      <div class="ro-summary-line" id="reg-summary">
+        <span>جمع: <strong id="reg-sum-sub">۰ تومان</strong></span>
+        <span>تخفیف: <strong id="reg-sum-disc">۰ تومان</strong></span>
+        <span class="is-due">مانده: <strong id="reg-sum-rem">۰ تومان</strong></span>
+      </div>
+    </form>
+
+    <footer class="ro-footer">
+      <div class="ro-footer-inner">
+        <button type="submit" form="reg-order-form" class="ro-foot-submit" id="reg-submit-btn">${ICON_CHECK} <span>ثبت سفارش نهایی</span></button>
+        <div class="ro-foot-total">
+          <span class="ro-cust-ico" aria-hidden="true">${ICON_CALC}</span>
+          <div class="ro-foot-total-text">
+            <span class="ro-foot-total-lbl">جمع کل</span>
+            <span class="ro-foot-total-val" id="reg-foot-final">۰ تومان</span>
+          </div>
+        </div>
+        <button type="button" class="ro-foot-back" id="reg-cancel-btn"><span>بازگشت</span> ${ICON_BACK}</button>
+      </div>
+    </footer>
+
+    <!-- برگه پایینی ویرایش اطلاعات مشتری -->
+    <div class="ro-sheet-backdrop" id="reg-cust-sheet-bd" hidden>
+      <div class="ro-sheet" role="dialog" aria-label="ویرایش اطلاعات مشتری">
+        <div class="ro-sheet-handle" aria-hidden="true"></div>
+        <h3 class="ro-sheet-title"><span>اطلاعات مشتری و ارسال</span></h3>
+        <div class="ro-sheet-grid">
+          <div class="ro-sheet-field is-full">
+            <label for="reg-phone">شماره تماس *</label>
+            <input class="ro-input ltr" id="reg-phone" inputmode="tel" value="${esc(customer.phone)}" placeholder="0912..." />
+            <div class="ro-cust-match-list" id="reg-cust-match"></div>
+          </div>
+          <div class="ro-sheet-field">
+            <label for="reg-name">نام و نام خانوادگی *</label>
+            <input class="ro-input" id="reg-name" value="${esc(customer.name)}" placeholder="نام مشتری" />
+          </div>
+          <div class="ro-sheet-field">
+            <label for="reg-city">شهر *</label>
+            <input class="ro-input" id="reg-city" value="${esc(customer.city)}" placeholder="مثلاً تهران" />
+          </div>
+          <div class="ro-sheet-field is-full">
+            <label for="reg-postal">کد پستی</label>
+            <input class="ro-input ltr" id="reg-postal" inputmode="numeric" value="${esc(customer.postal)}" placeholder="۱۰ رقم" />
+          </div>
+          <div class="ro-sheet-field is-full">
+            <label for="reg-address">آدرس کامل</label>
+            <textarea class="ro-textarea" id="reg-address" rows="2" placeholder="خیابان، کوچه، پلاک، واحد...">${esc(customer.address)}</textarea>
+          </div>
+        </div>
+        <div class="ro-sheet-actions">
+          <button type="button" class="ro-sheet-btn-main" id="reg-cust-save">تأیید مشتری</button>
+          <button type="button" class="ro-sheet-btn-sec" id="reg-cust-cancel">بستن</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- دیالوگ تأیید داخلی (خروج / قیمت صفر) -->
+    <div class="ro-sheet-backdrop" id="reg-confirm-bd" hidden>
+      <div class="ro-sheet" role="alertdialog" aria-modal="true">
+        <div class="ro-sheet-handle" aria-hidden="true"></div>
+        <h3 class="ro-sheet-title" id="reg-confirm-title">تأیید</h3>
+        <p class="small" id="reg-confirm-msg"></p>
+        <div class="ro-sheet-actions">
+          <button type="button" class="ro-sheet-btn-main" id="reg-confirm-ok">تأیید</button>
+          <button type="button" class="ro-sheet-btn-sec" id="reg-confirm-cancel">انصراف</button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  document.body.appendChild(overlay);
+
+  const wireTomanEl = (input) => {
+    if (!input || input.dataset?.roTomanBound === '1') return;
+    input.dataset.roTomanBound = '1';
+    input.addEventListener('input', () => {
+      if (input.id === 'reg-discount' && discountTypeEl.value === 'percent') {
+        const s = String(input.value || '').trim();
+        const isNeg = /^[-−]/.test(s);
+        const fa = isNeg ? `-${toFaDigits(s.slice(1).replace(/[^\d۰-۹٠-٩]/g, ''))}` : toFaDigits(s.replace(/[^\d۰-۹٠-٩]/g, ''));
+        if (input.value !== fa) input.value = fa;
+        return;
+      }
+      const formatted = formatFaGrouping(input.value);
+      if (input.value !== formatted) input.value = formatted;
+    });
+  };
+  const wireAllInputs = () => {
+    overlay.querySelectorAll('[data-toman-input]').forEach(wireTomanEl);
+    import('../ui/numericInput.js').then((m) => m.enhanceNumericInputs(overlay)).catch(() => {});
+  };
+  wireAllInputs();
+
+  const custCardEl = overlay.querySelector('#reg-cust-card');
+  const custSheetBd = overlay.querySelector('#reg-cust-sheet-bd');
+  const linesWrap = overlay.querySelector('#reg-lines-wrap');
+  const discountEl = overlay.querySelector('#reg-discount');
+  const discountTypeEl = overlay.querySelector('#reg-discount-type');
+  const discountPlanEl = overlay.querySelector('#reg-discount-plan');
+  const discUnitEl = overlay.querySelector('#reg-disc-unit');
+  const discPrevEl = overlay.querySelector('#reg-discount-preview');
+  const paidEl = overlay.querySelector('#reg-paid');
+  const payMethodEl = overlay.querySelector('#reg-pay-method');
+  const holdEl = overlay.querySelector('#reg-hold-deposit');
+  const phoneEl = overlay.querySelector('#reg-phone');
+  const nameEl = overlay.querySelector('#reg-name');
+  const cityEl = overlay.querySelector('#reg-city');
+  const postalEl = overlay.querySelector('#reg-postal');
+  const addrEl = overlay.querySelector('#reg-address');
+  const matchEl = overlay.querySelector('#reg-cust-match');
+  const rcptInput = overlay.querySelector('#reg-receipt');
+  const rcptThumbs = overlay.querySelector('#reg-receipt-thumbs');
+  const rcptFailBar = overlay.querySelector('#reg-rcpt-fail');
+  const rcptFailTxt = overlay.querySelector('#reg-rcpt-fail-txt');
+
+  overlay.querySelector('#reg-confirm-ok').addEventListener('click', () => confirmResolver?.(true));
+  overlay.querySelector('#reg-confirm-cancel').addEventListener('click', () => confirmResolver?.(false));
+
+  const syncCustStateFromInputs = () => {
+    customer.phone = phoneEl.value.trim();
+    customer.name = nameEl.value.trim();
+    customer.city = cityEl.value.trim();
+    customer.postal = postalEl.value.trim();
+    customer.address = addrEl.value.trim();
+    const hasCust = Boolean(customer.name || customer.phone || customer.city || customer.address);
+    custCardEl.classList.toggle('is-empty', !hasCust);
+    custCardEl.innerHTML = renderCustomerCardHtml();
+  };
+
+  custCardEl.addEventListener('click', () => {
+    phoneEl.value = customer.phone;
+    nameEl.value = customer.name;
+    cityEl.value = customer.city;
+    postalEl.value = customer.postal;
+    addrEl.value = customer.address;
+    custSheetBd.hidden = false;
+    phoneEl.focus();
+  });
+  overlay.querySelector('#reg-cust-save').addEventListener('click', () => {
+    syncCustStateFromInputs();
+    custSheetBd.hidden = true;
+  });
+  overlay.querySelector('#reg-cust-cancel').addEventListener('click', () => {
+    custSheetBd.hidden = true;
+  });
+  custSheetBd.addEventListener('click', (ev) => {
+    if (ev.target === custSheetBd) custSheetBd.hidden = true;
+  });
+
+  const renderMatchSuggestions = () => {
+    const canon = toCanonicalPhone(phoneEl.value);
+    const hits = canon && canon.length >= 6
+      ? allProfiles.filter((p) => p.phone && p.phone.includes(canon)).slice(0, 4)
+      : [];
+    matchEl.innerHTML = hits.map((p, i) => `<button type="button" class="ro-cust-match-item" data-match-i="${i}"><span>${esc(p.name || 'بدون نام')}</span><span>${esc(p.city || '')}</span></button>`).join('');
+    matchEl.querySelectorAll('[data-match-i]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const p = hits[Number(btn.dataset.matchI)];
+        if (!p) return;
+        phoneEl.value = p.displayPhone || p.phone || phoneEl.value;
+        if (p.name) nameEl.value = p.name;
+        if (p.city) cityEl.value = p.city;
+        if (p.postal_code) postalEl.value = p.postal_code;
+        if (p.address) addrEl.value = p.address;
+        matchEl.innerHTML = '';
+        syncCustStateFromInputs();
+      });
+    });
+  };
+  phoneEl.addEventListener('input', () => {
+    renderMatchSuggestions();
+    const canon = toCanonicalPhone(phoneEl.value);
+    const prof = canon ? allProfiles.find((p) => p.phone === canon) : null;
+    if (prof) {
+      if (!nameEl.value.trim() && prof.name) nameEl.value = prof.name;
+      if (!cityEl.value.trim() && prof.city) cityEl.value = prof.city;
+      if (!postalEl.value.trim() && prof.postal_code) postalEl.value = prof.postal_code;
+      if (!addrEl.value.trim() && prof.address) addrEl.value = prof.address;
+    }
+  });
+
+  const updateCounters = () => {
+    const cnt = faNumber(lines.length);
+    const lc = overlay.querySelector('#reg-lines-count');
+    const cc = overlay.querySelector('#reg-cart-count');
+    if (lc) lc.textContent = cnt;
+    if (cc) cc.textContent = cnt;
+  };
+
+  const filterDiscountPlans = () => {
+    const plat = String(payMethodEl.value || '').trim();
+    let activeIds = null;
+    try {
+      activeIds = new Set(accRepo.getActiveSharedDiscountPlansForOrder(plat, orderDate).map((p) => p.id));
+    } catch {
+      activeIds = new Set();
+    }
+    Array.from(discountPlanEl.options).forEach((opt) => {
+      if (opt.value === 'cash') return;
+      opt.hidden = !activeIds.has(opt.value);
+    });
+    if (discountPlanEl.selectedOptions?.[0]?.hidden) {
+      discountPlanEl.value = 'cash';
+    }
+  };
+
+  const updateSummary = () => {
+    discUnitEl.textContent = discountTypeEl.value === 'percent' ? '%' : 'تومان';
+    const t = calcRegisterTotals(lines, parseAmount(discountEl.value), discountTypeEl.value, parseAmount(paidEl.value));
+    overlay.querySelector('#reg-sum-sub').textContent = formatToman(t.subtotal);
+    overlay.querySelector('#reg-sum-disc').textContent = formatToman(t.discount);
+    overlay.querySelector('#reg-sum-rem').textContent = formatToman(t.remaining);
+    overlay.querySelector('#reg-foot-final').textContent = formatToman(t.finalAmount);
+
+    if (t.discount > 0 && discountPlanEl.value !== 'cash') {
+      const shareBp = Math.max(0, Math.min(10000, Math.trunc(Number(discountPlanEl.selectedOptions?.[0]?.dataset?.shareBp) || 0)));
+      const b = computeSharedDiscountBreakdown({
+        grossPrice: t.subtotal,
+        discountAmount: t.discount,
+        platformShareBp: shareBp,
+      });
+      discPrevEl.hidden = false;
+      discPrevEl.textContent = `قیمت اصلی: ${formatToman(b.grossPrice)} · پرداخت مشتری: ${formatToman(b.customerPays)} · سهم پلتفرم (${faNumber(b.platformShareBp / 100)}٪): ${formatToman(b.platformShare)} · مبنای تسویه: ${formatToman(b.settlementBase)}`;
+    } else {
+      discPrevEl.hidden = true;
+      discPrevEl.textContent = '';
+    }
+  };
+
+  const applyThumbForLine = async (idx) => {
+    const thumbEl = linesWrap.querySelector(`[data-prod-thumb="${idx}"]`);
+    if (!thumbEl) return;
+    const key = normProdKey(lines[idx]?.name);
+    if (!key) {
+      thumbEl.innerHTML = ICON_BAG_LG;
+      return;
+    }
+    if (productCoverUrls.has(key)) {
+      thumbEl.innerHTML = `<img src="${productCoverUrls.get(key)}" alt="${esc(lines[idx].name)}" />`;
+      return;
+    }
+    const cover = productCoversByName.get(key);
+    if (cover?.url && sessionStore.isAuthenticated()) {
+      try {
+        const objUrl = await fetchProductPhotoBlobUrl(ctx.store, cover.url);
+        if (objUrl) {
+          productCoverUrls.set(key, objUrl);
+          if (linesWrap.querySelector(`[data-prod-thumb="${idx}"]`)) {
+            linesWrap.querySelector(`[data-prod-thumb="${idx}"]`).innerHTML = `<img src="${objUrl}" alt="${esc(lines[idx].name)}" />`;
+          }
+          return;
+        }
+      } catch { /* fallback to icon */ }
+    }
+    thumbEl.innerHTML = ICON_BAG_LG;
+  };
+
+  if (sessionStore.isAuthenticated()) {
+    fetchProductCovers(ctx.store).then((res) => {
+      const covers = res?.covers || res || {};
+      const nextMap = new Map();
+      if (covers && typeof covers === 'object') {
+        for (const [k, v] of Object.entries(covers)) {
+          if (v?.productName) nextMap.set(normProdKey(v.productName), v);
+          nextMap.set(normProdKey(k), v);
+        }
+      }
+      productCoversByName = nextMap;
+      lines.forEach((_, idx) => { applyThumbForLine(idx); });
+    }).catch(() => {});
+  }
+
   const renderReceipts = () => {
     revokePreviews();
     rcptThumbs.innerHTML = receiptFiles.map((file, idx) => {
       if (file.type?.startsWith('image/')) {
         const u = URL.createObjectURL(file);
         previewUrls.push(u);
-        return `<div class="wf-l-rcpt-thumb"><img src="${u}" alt="${esc(file.name)}" /><button type="button" class="wf-l-rcpt-rm" data-rcpt-rm="${idx}" aria-label="حذف عکس">×</button></div>`;
+        return `<div class="ro-rcpt-thumb"><img src="${u}" alt="${esc(file.name)}" /><button type="button" class="ro-rcpt-rm" data-rcpt-rm="${idx}" aria-label="حذف عکس">×</button></div>`;
       }
-      return `<div class="wf-l-rcpt-thumb"><span>${esc(file.name)}</span><button type="button" class="wf-l-rcpt-rm" data-rcpt-rm="${idx}" aria-label="حذف فایل">×</button></div>`;
+      return `<div class="ro-rcpt-thumb"><span>${esc(file.name)}</span><button type="button" class="ro-rcpt-rm" data-rcpt-rm="${idx}" aria-label="حذف فایل">×</button></div>`;
     }).join('');
     rcptThumbs.querySelectorAll('[data-rcpt-rm]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        if (orderSaved) return;
-        receiptFiles.splice(Number(btn.dataset.rcptRm), 1);
+        const i = Number(btn.dataset.rcptRm);
+        const removed = receiptFiles.splice(i, 1)[0];
+        if (removed) failedReceipts = failedReceipts.filter((f) => f !== removed);
+        if (!failedReceipts.length) rcptFailBar.hidden = true;
         renderReceipts();
       });
     });
   };
+
   rcptInput.addEventListener('change', () => {
     for (const f of Array.from(rcptInput.files || [])) {
       if (receiptFiles.length >= 6) break;
@@ -367,351 +798,355 @@ export function openOrderRegisterPage(ctx, { linkOrder = null, prefill = null, o
     renderReceipts();
   });
 
-  const rerenderLines = () => {
-    linesWrap.innerHTML = renderLinesHtml();
-    bindLineInputs();
-    wireNumeric(linesWrap);
-    updateCounters();
-    updateSummary();
-  };
-  function bindLineInputs() {
+  const bindLineInputs = () => {
     linesWrap.querySelectorAll('[data-ln-f]').forEach((inp) => {
-      const handler = () => {
+      const evt = inp.tagName === 'SELECT' ? 'change' : 'input';
+      inp.addEventListener(evt, () => {
         const idx = Number(inp.dataset.idx);
         const f = inp.dataset.lnF;
         if (!lines[idx]) return;
-        lines[idx][f] = f === 'unitPrice' ? parseAmount(inp.value) : (f === 'qty' ? Math.max(1, parseAmount(inp.value) || 1) : inp.value);
-        if (f === 'unitPrice' || f === 'qty') { zeroAck = false; updateSummary(); }
-      };
-      inp.addEventListener('input', handler);
-      if (inp.tagName === 'SELECT') inp.addEventListener('change', handler);
+        if (f === 'unitPrice') {
+          lines[idx].unitPrice = parseAmount(inp.value);
+          updateSummary();
+        } else if (f === 'qty') {
+          lines[idx].qty = Math.max(1, parseAmount(inp.value) || 1);
+          updateSummary();
+        } else {
+          lines[idx][f] = inp.value;
+          if (f === 'name') applyThumbForLine(idx);
+        }
+      });
     });
-    const stepQty = (idx, delta) => {
-      if (!lines[idx]) return;
-      lines[idx].qty = Math.max(1, Math.min(999, (Number(lines[idx].qty) || 1) + delta));
-      const inp = linesWrap.querySelector(`[data-ln-f="qty"][data-idx="${idx}"]`);
-      if (inp) inp.value = String(lines[idx].qty);
-      updateSummary();
-    };
-    linesWrap.querySelectorAll('[data-qty-inc]').forEach((b) => b.addEventListener('click', () => stepQty(Number(b.dataset.qtyInc), 1)));
-    linesWrap.querySelectorAll('[data-qty-dec]').forEach((b) => b.addEventListener('click', () => stepQty(Number(b.dataset.qtyDec), -1)));
-    linesWrap.querySelectorAll('[data-ln-note-toggle]').forEach((b) => b.addEventListener('click', () => {
-      const idx = Number(b.dataset.lnNoteToggle);
-      const inp = linesWrap.querySelector(`[data-ln-f="note"][data-idx="${idx}"]`);
-      if (!inp || !lines[idx]) return;
-      lines[idx].showNote = true;
-      inp.hidden = false;
-      inp.focus();
-    }));
+    linesWrap.querySelectorAll('[data-note-toggle]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.noteToggle);
+        if (!lines[idx]) return;
+        lines[idx].noteOpen = !lines[idx].noteOpen;
+        const wrap = linesWrap.querySelector(`[data-note-wrap="${idx}"]`);
+        if (wrap) wrap.hidden = !lines[idx].noteOpen;
+        btn.classList.toggle('is-open', lines[idx].noteOpen);
+      });
+    });
+    linesWrap.querySelectorAll('[data-qty-inc]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.qtyInc);
+        if (!lines[idx]) return;
+        lines[idx].qty = Math.min(999, (Number(lines[idx].qty) || 1) + 1);
+        const inp = linesWrap.querySelector(`[data-ln-f="qty"][data-idx="${idx}"]`);
+        if (inp) inp.value = toFaDigits(String(lines[idx].qty));
+        updateSummary();
+      });
+    });
+    linesWrap.querySelectorAll('[data-qty-dec]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.qtyDec);
+        if (!lines[idx]) return;
+        lines[idx].qty = Math.max(1, (Number(lines[idx].qty) || 1) - 1);
+        const inp = linesWrap.querySelector(`[data-ln-f="qty"][data-idx="${idx}"]`);
+        if (inp) inp.value = toFaDigits(String(lines[idx].qty));
+        updateSummary();
+      });
+    });
     linesWrap.querySelectorAll('[data-reg-rm]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const idx = Number(btn.dataset.regRm);
-        if (lines.length > 1) { lines.splice(idx, 1); rerenderLines(); }
+        if (lines.length > 1) {
+          lines.splice(idx, 1);
+          linesWrap.innerHTML = renderLinesHtml();
+          bindLineInputs();
+          wireAllInputs();
+          updateCounters();
+          updateSummary();
+        }
       });
     });
-  }
+  };
 
-  $('#reg-add-line').addEventListener('click', () => {
-    lines.push(newLine());
-    rerenderLines();
-    const last = linesWrap.querySelector(`[data-ln-f="name"][data-idx="${lines.length - 1}"]`);
-    if (last) last.focus();
-  });
-
-  phoneEl.addEventListener('input', () => {
-    const canon = toCanonicalPhone(phoneEl.value);
-    const prof = canon ? allProfiles.find((pf) => pf.phone === canon) : null;
-    if (prof) {
-      matchEl.textContent = `مشتری قبلی پیدا شد: ${prof.name || ''} (${prof.city || ''})`;
-      if (!nameEl.value.trim() && prof.name) nameEl.value = prof.name;
-      if (!cityEl.value.trim() && prof.city) cityEl.value = prof.city;
-      if (!postalEl.value.trim() && prof.postal_code) postalEl.value = prof.postal_code;
-      if (!addrEl.value.trim() && prof.address) addrEl.value = prof.address;
-      refreshCustCard();
-    } else {
-      matchEl.textContent = '';
-    }
+  overlay.querySelector('#reg-add-line').addEventListener('click', () => {
+    lines.push({
+      lineId: `ln_${Date.now()}_${lines.length}`,
+      name: '',
+      color: '',
+      size: '',
+      qty: 1,
+      unitPrice: 0,
+      supplier: '',
+      note: '',
+      noteOpen: false,
+    });
+    linesWrap.innerHTML = renderLinesHtml();
+    bindLineInputs();
+    wireAllInputs();
+    updateCounters();
+    updateSummary();
   });
 
   payMethodEl.addEventListener('change', () => {
     if (payMethodEl.value === 'deposit') holdEl.checked = true;
+    filterDiscountPlans();
+    updateSummary();
   });
   discountEl.addEventListener('input', updateSummary);
-  discountTypeEl.addEventListener('change', updateSummary);
+  discountTypeEl.addEventListener('change', () => {
+    if (discountTypeEl.value === 'amount') discountEl.value = formatFaGrouping(discountEl.value);
+    else discountEl.value = toFaDigits(String(Math.min(100, parseAmount(discountEl.value) || 0)));
+    updateSummary();
+  });
+  discountPlanEl.addEventListener('change', updateSummary);
   paidEl.addEventListener('input', updateSummary);
 
-  let isSubmitting = false;
-  let submittedDone = false;
-  let orderSaved = false;
-  let savedOrder = null;
-  let pendingUploads = [];
-  let zeroAck = false;
-  let popGuard = false;
-  let pushedState = false;
+  overlay.querySelector('#reg-close-btn').addEventListener('click', () => requestClose());
+  overlay.querySelector('#reg-cancel-btn').addEventListener('click', () => requestClose());
 
-  const isDirty = () => {
-    if (orderSaved) return true;
-    if ([phoneEl, nameEl, cityEl, postalEl, addrEl].some((el) => el.value.trim())) return true;
-    if (lines.some((ln) => String(ln.name || '').trim() || Number(ln.unitPrice) > 0)) return true;
-    if (receiptFiles.length || parseAmount(paidEl.value) > 0 || $('#reg-note').value.trim()) return true;
-    return false;
-  };
-
-  const onKeyDown = (ev) => {
-    if (ev.key === 'Escape') {
-      ev.preventDefault();
-      if (!sheetEl.hidden) closeSheet();
-      else requestClose();
-    }
-  };
-  const onPopState = () => {
-    if (!overlay.isConnected || popGuard) return;
-    pushedState = false;
-    if (!sheetEl.hidden) { closeSheet(); pushState(); return; }
-    if (isDirty() && !submittedDone && !window.confirm('اطلاعات سفارش ذخیره نشده است. خارج می‌شوید؟')) { pushState(); return; }
-    closePage(true);
-  };
-  function pushState() {
-    try { history.pushState({ regPage: 1 }, ''); pushedState = true; } catch { pushedState = false; }
-  }
-  function closePage(fromPop = false) {
-    document.removeEventListener('keydown', onKeyDown);
-    window.removeEventListener('popstate', onPopState);
-    revokePreviews();
-    overlay.remove();
-    if (!fromPop && pushedState) {
-      popGuard = true;
-      window.__regPageClosing = true;
-      try { history.back(); } catch { window.__regPageClosing = false; }
-      pushedState = false;
-    }
-  }
-  function requestClose() {
-    if (isDirty() && !submittedDone && !window.confirm('اطلاعات سفارش ذخیره نشده است. خارج می‌شوید؟')) return;
-    closePage();
-  }
-  document.addEventListener('keydown', onKeyDown);
-  pushState();
-  window.addEventListener('popstate', onPopState);
-  $('#reg-close-btn').addEventListener('click', requestClose);
-
-  const submitBtn = $('#reg-submit-btn');
-  const setSubmitLabel = (txt) => { submitBtn.innerHTML = `${ICON_CHECK} ${esc(txt)}`; };
-
-  async function uploadPendingReceipts() {
+  const uploadReceiptsToServer = async (orderId, filesToUpload) => {
     const failed = [];
-    for (const recFile of pendingUploads) {
-      let ok = false;
-      for (let attempt = 0; attempt < 3 && !ok; attempt += 1) {
-        try {
-          const dataBase64 = await fileToBase64(recFile);
-          const res = await workflowApi.uploadAttachment({
-            orderId: savedOrder.id, kind: 'payment_receipt', fileName: recFile.name, dataBase64, hideFromPacker: true,
-          }, ctx.store);
-          ok = Boolean(res?.ok);
-        } catch { ok = false; }
-        if (!ok) await new Promise((r) => setTimeout(r, 900 * (attempt + 1)));
+    for (const recFile of filesToUpload) {
+      try {
+        const dataBase64 = await fileToBase64(recFile);
+        const upRes = await workflowApi.uploadAttachment({
+          orderId,
+          kind: 'payment_receipt',
+          fileName: recFile.name,
+          dataBase64,
+          hideFromPacker: true,
+        }, ctx.store);
+        if (!upRes?.ok) failed.push(recFile);
+      } catch {
+        failed.push(recFile);
       }
-      if (!ok) failed.push(recFile);
     }
-    pendingUploads = failed;
-    return failed.length === 0;
-  }
+    return failed;
+  };
 
-  function finishSuccess(serverConfirmed) {
-    submittedDone = true;
-    const hold = Boolean(savedOrder?.holdForDeposit);
-    if (serverConfirmed) {
-      showToast(hold ? 'سفارش در وضعیت «منتظر تسویه» ثبت شد ✔' : 'سفارش ثبت شد و به انبار ارسال گردید ✔', 'ok');
-    } else {
-      showToast('سفارش فقط روی همین دستگاه ذخیره شد و هنوز به سرور/انبار نرسیده است. پس از ورود و اتصال، همگام‌سازی کنید.', 'warn');
+  overlay.querySelector('#reg-retry-upload-btn').addEventListener('click', async () => {
+    if (!savedOrderObj || !failedReceipts.length || isSubmitting) return;
+    isSubmitting = true;
+    const retryBtn = overlay.querySelector('#reg-retry-upload-btn');
+    retryBtn.disabled = true;
+    showBusy('در حال تلاش دوباره برای آپلود رسیدها...');
+    try {
+      failedReceipts = await uploadReceiptsToServer(savedOrderObj.id, failedReceipts);
+      if (!failedReceipts.length) {
+        rcptFailBar.hidden = true;
+        submittedDone = true;
+        showToast('رسیدها با موفقیت آپلود و سفارش کامل ثبت شد.', 'ok');
+        doCloseImmediate();
+        onSaved?.(savedOrderObj);
+      } else {
+        rcptFailTxt.textContent = `${faNumber(failedReceipts.length)} رسید هنوز آپلود نشد؛ دوباره تلاش کنید.`;
+        showToast('برخی رسیدها هنوز آپلود نشدند.', 'warn');
+      }
+    } finally {
+      hideBusy();
+      isSubmitting = false;
+      retryBtn.disabled = false;
     }
-    closePage();
-    onSaved?.(savedOrder);
-  }
+  });
 
-  async function confirmOnServer() {
-    if (ctx.store.getState().settings.backendMode !== 'rest' || !sessionStore.isAuthenticated()) return false;
-    const adapter = getActiveAdapter();
-    await adapter.push();
-    const r = await workflowApi.getOrder(savedOrder.id, ctx.store);
-    if (!r?.ok || !r?.data?.order) throw new Error('تأیید سرور دریافت نشد.');
-    const srvOc = Number(r.data.order.oc || r.data.order.code || 0);
-    if (srvOc && srvOc !== Number(savedOrder.oc)) {
-      ctx.store.update((s) => {
-        const o = (s.orders || []).find((x) => x.id === savedOrder.id);
-        if (o) { o.oc = srvOc; o.code = srvOc; }
-      }, 'هماهنگ‌سازی شمارهٔ سفارش با سرور');
-      savedOrder = { ...savedOrder, oc: srvOc, code: srvOc };
-    }
-    return true;
-  }
-
-  $('#reg-order-form').addEventListener('submit', async (e) => {
+  overlay.querySelector('#reg-order-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     if (isSubmitting || submittedDone || !overlay.isConnected) return;
+
+    // اگر سفارش قبلاً ثبت شده و فقط آپلود رسید مانده، فقط آپلود را تکرار کن
+    if (savedOrderObj && failedReceipts.length) {
+      overlay.querySelector('#reg-retry-upload-btn').click();
+      return;
+    }
+
+    syncCustStateFromInputs();
+    if (!customer.name || !customer.phone || !customer.city) {
+      custSheetBd.hidden = false;
+      showToast('نام، شماره تماس و شهر مشتری الزامی است.', 'warn');
+      return;
+    }
+    const canonPhone = toCanonicalPhone(customer.phone);
+    if (!canonPhone || canonPhone.length < 10) {
+      custSheetBd.hidden = false;
+      phoneEl.focus();
+      showToast('شماره موبایل / تلفن مشتری معتبر نیست.', 'warn');
+      return;
+    }
+
+    const rawPrices = Array.from(linesWrap.querySelectorAll('[data-ln-f="unitPrice"]')).map((el) => el.value);
+    const lineCheck = validateRegisterLines(lines, rawPrices);
+    if (!lineCheck.ok) {
+      showToast(lineCheck.error, 'warn');
+      const focusEl = linesWrap.querySelector(`[data-ln-f="${lineCheck.field}"][data-idx="${lineCheck.focusIdx}"]`);
+      focusEl?.focus();
+      return;
+    }
+    const validLines = lineCheck.validLines;
+
+    const isNeg = (raw) => /^[-−]/.test(String(raw || '').trim());
+    if (isNeg(discountEl.value) || isNeg(paidEl.value)) {
+      showToast('مبلغ پرداختی یا تخفیف نمی‌تواند منفی باشد.', 'warn');
+      return;
+    }
+
+    const totals = calcRegisterTotals(validLines, parseAmount(discountEl.value), discountTypeEl.value, parseAmount(paidEl.value));
+    const hasZeroPriced = totals.finalAmount === 0 || validLines.some((l) => (Number(l.unitPrice) || 0) === 0);
+    if (hasZeroPriced) {
+      const okZero = await askConfirm({
+        title: 'تأیید قیمت صفر',
+        message: 'مبلغ کل یا قیمت یکی از محصولات صفر است. مطمئن هستید که می‌خواهید سفارش ثبت شود؟',
+        confirmText: 'بله، ثبت شود',
+        cancelText: 'بازگشت و اصلاح',
+      });
+      if (!okZero) return;
+    }
+
     isSubmitting = true;
+    const submitBtn = overlay.querySelector('#reg-submit-btn');
     submitBtn.disabled = true;
-    try {
-      if (!orderSaved) {
-        const customerName = nameEl.value.trim();
-        const phone = phoneEl.value.trim();
-        const city = cityEl.value.trim();
-        if (!customerName || !phone || !city) {
-          showToast('نام، شماره تماس و شهر مشتری الزامی است.', 'warn');
-          openSheet();
-          return;
-        }
-        const canonPhone = toCanonicalPhone(phone);
-        if (!canonPhone || canonPhone.length < 10) {
-          showToast('شماره موبایل / تلفن مشتری معتبر نیست.', 'warn');
-          openSheet();
-          phoneEl.focus();
-          return;
-        }
-        const isNeg = (raw) => /^-/.test(String(raw || '').trim());
-        if (isNeg(discountEl.value) || isNeg(paidEl.value)) {
-          showToast('مبلغ پرداختی یا تخفیف نمی‌تواند منفی باشد.', 'warn');
-          return;
-        }
-        if (Array.from(linesWrap.querySelectorAll('[data-ln-f="unitPrice"]')).some((el) => isNeg(el.value))) {
-          showToast('قیمت کالا نمی‌تواند منفی باشد.', 'warn');
-          return;
-        }
-        const unnamedPriced = lines.findIndex((ln) => !String(ln.name || '').trim() && Number(ln.unitPrice) > 0);
-        if (unnamedPriced >= 0) {
-          showToast(`برای کالای ${faNumber(unnamedPriced + 1)} قیمت وارد شده ولی نام ندارد.`, 'warn');
-          linesWrap.querySelector(`[data-ln-f="name"][data-idx="${unnamedPriced}"]`)?.focus();
-          return;
-        }
-        const validLines = lines.filter((ln) => String(ln.name || '').trim());
-        if (!validLines.length) {
-          showToast('حداقل یک کالا وارد کنید.', 'warn');
-          return;
-        }
-        if (validLines.some((ln) => !(Number(ln.unitPrice) > 0)) && !zeroAck) {
-          zeroAck = true;
-          showToast('قیمت یکی از کالاها صفر است. اگر درست است دوباره «ثبت سفارش نهایی» را بزنید.', 'warn');
-          return;
-        }
-        const dm = discountMode();
-        const totals = calcTotals(validLines, parseAmount(discountEl.value), dm.kind, parseAmount(paidEl.value));
-        const holdForDeposit = Boolean(holdEl.checked);
-        const nowTs = Date.now();
-        const newId = `ord_${nowTs}_${Math.random().toString(36).slice(2, 7)}`;
-        const firstLn = validLines[0];
-        const orderCode = ctx.store.nextOrderCode ? ctx.store.nextOrderCode() : 0;
-        const planOk = dm.planId && totals.discount > 0;
-        savedOrder = {
-          id: newId,
-          oc: orderCode,
-          code: orderCode,
-          date: toJalaliISO(),
-          customerName,
-          phone,
-          displayPhone: phone,
-          city,
-          postal_code: postalEl.value.trim(),
-          postalCode: postalEl.value.trim(),
-          address: addrEl.value.trim(),
-          product: validLines.length === 1 ? firstLn.name.trim() : `${firstLn.name.trim()} و ${faNumber(validLines.length - 1)} قلم دیگر`,
-          color: firstLn.color || '',
-          size: firstLn.size || '',
-          qty: validLines.reduce((sum, l) => sum + Math.max(1, Number(l.qty) || 1), 0),
-          // قرارداد حسابداری: amount = مبلغ قبل از تخفیف (ناخالص)، تخفیف جدا ثبت می‌شود
-          grossPrice: totals.subtotal,
-          amount: totals.subtotal,
-          amountToman: totals.subtotal,
-          discountAmount: totals.discount,
-          discountMode: planOk ? 'plan' : 'cash',
-          discountPlanId: planOk ? dm.planId : '',
-          platformDiscountShareBp: planOk ? dm.shareBp : 0,
-          paidAmount: totals.paid,
-          deposit: totals.paid,
-          remaining: totals.remaining,
-          paymentMethod: payMethodEl.value,
-          seller: ($('#reg-seller').value.trim() || user?.name || ''),
-          sellerUserId: String(user?.uid || user?.id || ''),
-          status: 'pending',
-          packed: false,
-          shipStatus: 'unshipped',
-          holdForDeposit,
-          notes: $('#reg-note').value.trim(),
-          lines: validLines.map((ln, idx) => cleanLine(ln, idx, newId)),
-          workflow: {
-            stage: holdForDeposit ? 'on_hold_deposit' : 'awaiting_warehouse',
-            wfVersion: 1,
-            stageEnteredAt: nowTs,
-            events: [{
-              id: `wfe_${nowTs}`,
-              at: nowTs,
-              actor: String(user?.name || user?.email || 'فروشنده'),
-              actorRole: 'seller',
-              action: 'order_created',
-              fromStage: '',
-              toStage: holdForDeposit ? 'on_hold_deposit' : 'awaiting_warehouse',
-              reason: holdForDeposit ? 'ثبت با بیعانه / منتظر تسویه' : 'ثبت سفارش جدید',
-              note: '',
-              attachments: [],
-            }],
+
+    const holdForDeposit = Boolean(holdEl.checked);
+    const discPlanId = discountPlanEl.value !== 'cash' ? discountPlanEl.value : '';
+    const discShareBp = discPlanId
+      ? Math.max(0, Math.min(10000, Math.trunc(Number(discountPlanEl.selectedOptions?.[0]?.dataset?.shareBp) || 0)))
+      : 0;
+    const nowTs = Date.now();
+    const newId = `ord_${nowTs}_${Math.random().toString(36).slice(2, 7)}`;
+    const firstLn = validLines[0];
+
+    // شماره سفارش هرگز روی گوشی با nextOrderCode() تولید نمی‌شود؛ سرور آن را یکتا تخصیص می‌دهد
+    const orderObj = {
+      id: newId,
+      oc: 0,
+      code: 0,
+      pendingServerCode: true,
+      date: orderDate,
+      customerName: customer.name,
+      phone: customer.phone,
+      displayPhone: customer.phone,
+      city: customer.city,
+      postal_code: customer.postal,
+      postalCode: customer.postal,
+      address: customer.address,
+      product: validLines.length === 1 ? firstLn.name.trim() : `${firstLn.name.trim()} و ${faNumber(validLines.length - 1)} قلم دیگر`,
+      color: firstLn.color || '',
+      size: firstLn.size || '',
+      qty: validLines.reduce((s, l) => s + Math.max(1, Number(l.qty) || 1), 0),
+      // amount = مبلغ ناخالص (قبل از تخفیف)؛ تخفیف جدا ثبت می‌شود تا حسابداری دوبار کم نکند
+      grossPrice: totals.subtotal,
+      amount: totals.subtotal,
+      amountToman: totals.subtotal,
+      discountAmount: totals.discount,
+      discountMode: discPlanId ? 'plan' : 'cash',
+      discountPlanId: discPlanId,
+      platformDiscountShareBp: discShareBp,
+      paidAmount: totals.paid,
+      deposit: totals.paid,
+      remaining: totals.remaining,
+      paymentMethod: payMethodEl.value,
+      seller: overlay.querySelector('#reg-seller').value.trim() || defaultSeller,
+      sellerUserId: String(user?.uid || user?.id || ''),
+      status: 'pending',
+      packed: false,
+      shipStatus: 'unshipped',
+      holdForDeposit,
+      notes: getNoteRaw().trim(),
+      lines: validLines.map((ln, idx) => ({
+        lineId: `${newId}_ln_${idx + 1}`,
+        name: ln.name.trim(),
+        color: String(ln.color || '').trim(),
+        size: String(ln.size || '').trim(),
+        qty: Math.max(1, Number(ln.qty) || 1),
+        unitPrice: Math.max(0, Number(ln.unitPrice) || 0),
+        supplier: String(ln.supplier || '').trim(),
+        note: String(ln.note || '').trim(),
+      })),
+      workflow: {
+        stage: holdForDeposit ? 'on_hold_deposit' : 'awaiting_warehouse',
+        wfVersion: 1,
+        stageEnteredAt: nowTs,
+        events: [
+          {
+            id: `wfe_${nowTs}`,
+            at: nowTs,
+            actor: String(user?.name || user?.email || 'فروشنده'),
+            actorRole: wfRole === 'guest' ? 'seller' : wfRole,
+            action: 'order_created',
+            fromStage: '',
+            toStage: holdForDeposit ? 'on_hold_deposit' : 'awaiting_warehouse',
+            reason: holdForDeposit ? 'ثبت با بیعانه / منتظر تسویه' : 'ثبت سفارش جدید',
+            note: '',
+            attachments: [],
           },
-          createdAt: nowTs,
-          updatedAt: nowTs,
-        };
-        showBusy('در حال ثبت سفارش...');
+        ],
+      },
+      createdAt: nowTs,
+      updatedAt: nowTs,
+    };
+
+    showBusy('در حال ثبت سفارش...');
+    try {
+      ctx.store.update((s) => {
+        if (!Array.isArray(s.orders)) s.orders = [];
+        s.orders.unshift(orderObj);
+      }, `ثبت سفارش جدید برای ${customer.name}`);
+      savedOrderObj = orderObj;
+
+      // اگر کاربر وارد سرور است، ابتدا ثبت روی سرور تأیید شود، سپس رسیدها آپلود شوند
+      const isAuthed = sessionStore.isAuthenticated();
+      const adapter = isAuthed ? getActiveAdapter() : null;
+      if (isAuthed && adapter?.push) {
         try {
-          ctx.store.update((s) => {
-            if (!Array.isArray(s.orders)) s.orders = [];
-            s.orders.unshift(savedOrder);
-          }, `ثبت سفارش جدید برای ${customerName}`);
-          orderSaved = true;
-          pendingUploads = [...receiptFiles];
-          let serverOk = false;
-          try {
-            serverOk = await confirmOnServer();
-          } catch (err) {
-            hideBusy();
-            setSubmitLabel('تلاش دوباره برای ارسال به سرور');
-            showToast(`ارتباط با سرور برقرار نشد: ${err?.message || 'خطا'}. سفارش روی این دستگاه ذخیره است؛ دوباره تلاش کنید.`, 'bad');
-            return;
+          const pushRes = await adapter.push();
+          serverConfirmed = Boolean(pushRes?.ok);
+          const srvCode = Number(pushRes?.assignedOrderCodes?.[newId]);
+          if (Number.isInteger(srvCode) && srvCode > 0) {
+            orderObj.code = srvCode;
+            orderObj.oc = srvCode;
+            delete orderObj.pendingServerCode;
           }
-          if (!serverOk) { finishSuccess(false); return; }
-        } finally {
-          hideBusy();
-        }
-      } else {
-        showBusy('در حال تلاش دوباره...');
-        try {
-          const ok = await confirmOnServer().catch(() => false);
-          if (!ok) {
-            setSubmitLabel('تلاش دوباره برای ارسال به سرور');
-            showToast('هنوز به سرور وصل نشد. اینترنت را بررسی و دوباره تلاش کنید.', 'bad');
-            return;
-          }
-        } finally {
-          hideBusy();
+        } catch {
+          serverConfirmed = false;
         }
       }
 
-      if (pendingUploads.length) {
-        showBusy('در حال آپلود رسیدها...');
-        let allOk = false;
-        try { allOk = await uploadPendingReceipts(); } finally { hideBusy(); }
-        if (!allOk) {
-          setSubmitLabel(`تلاش دوباره برای آپلود رسید (${faNumber(pendingUploads.length)})`);
-          showToast('سفارش ثبت شد ولی آپلود رسید کامل نشد. دوباره تلاش کنید؛ صفحه بسته نمی‌شود.', 'warn');
+      if (receiptFiles.length) {
+        if (!serverConfirmed) {
+          failedReceipts = [...receiptFiles];
+          rcptFailBar.hidden = false;
+          rcptFailTxt.textContent = isAuthed
+            ? 'اتصال به سرور برقرار نشد؛ پس از اتصال روی «تلاش دوباره» بزنید.'
+            : 'برای آپلود رسید روی سرور ابتدا وارد حساب شوید.';
+          showToast('سفارش محلی ذخیره شد ولی آپلود رسید منتظر اتصال سرور است.', 'warn');
+          return;
+        }
+        failedReceipts = await uploadReceiptsToServer(newId, receiptFiles);
+        if (failedReceipts.length) {
+          rcptFailBar.hidden = false;
+          rcptFailTxt.textContent = `${faNumber(failedReceipts.length)} رسید آپلود نشد؛ صفحه باز ماند تا دوباره تلاش کنید.`;
+          showToast('آپلود برخی رسیدها ناموفق بود؛ از دکمه «تلاش دوباره» استفاده کنید.', 'warn');
           return;
         }
       }
-      finishSuccess(true);
+
+      submittedDone = true;
+      allowHistoryPop = true;
+      if (serverConfirmed) {
+        const codeTag = Number(orderObj.code) > 0 ? ` #${faNumber(orderObj.code)}` : '';
+        showToast(
+          holdForDeposit
+            ? `سفارش${codeTag} روی سرور در وضعیت «منتظر تسویه» ثبت شد.`
+            : `سفارش${codeTag} روی سرور ثبت شد و به انبار ارسال گردید.`,
+          'ok'
+        );
+      } else {
+        showToast('سفارش فقط به‌صورت محلی ذخیره شد؛ برای ارسال به انبار وارد حساب سرور شوید.', 'warn');
+      }
+      doCloseImmediate();
+      onSaved?.(orderObj);
     } finally {
+      hideBusy();
       isSubmitting = false;
-      if (overlay.isConnected) submitBtn.disabled = false;
+      submitBtn.disabled = false;
     }
   });
 
   bindLineInputs();
-  refreshCustCard();
+  filterDiscountPlans();
   updateCounters();
   updateSummary();
 }
