@@ -5045,7 +5045,9 @@ async function handleApi(req, res, pathname) {
     } else {
       if (isPackerUser(user) || normalizeRoleName(user) === 'packer') {
         const incPriv = isPlainObject(body.privatePart) ? body.privatePart : {};
-        const hasSupportWrite = 'supportChat' in incPriv && incPriv.supportChat !== undefined;
+        // حضور خالی/پیش‌فرض supportChat در payload (کلاینت بسته‌بند) خطا نیست؛ فقط محتوای واقعی رد می‌شود و ادغام آن را نادیده می‌گیرد
+        const supIn = incPriv.supportChat;
+        const hasSupportWrite = isPlainObject(supIn) && Object.values(supIn).some((v) => (Array.isArray(v) ? v.length > 0 : isPlainObject(v) ? Object.keys(v).length > 0 : false));
         const incTeam = isPlainObject(incPriv.teamChat) ? incPriv.teamChat : null;
         const prevMsgIds = new Set((Array.isArray(prev.privatePart?.teamChat?.messages) ? prev.privatePart.teamChat.messages : []).map((m) => m?.id).filter(Boolean));
         const prevChIds = new Set((Array.isArray(prev.privatePart?.teamChat?.channels) ? prev.privatePart.teamChat.channels : []).map((c) => c?.id).filter(Boolean));
