@@ -791,6 +791,9 @@ function bindGlobalEvents() {
   }
 
   window.addEventListener('popstate', (e) => {
+    // صفحهٔ ثبت سفارش خودش دکمهٔ برگشت را مدیریت می‌کند؛ مسیریاب نباید همزمان عقب برود
+    if (window.__regPageClosing) { window.__regPageClosing = false; return; }
+    if (document.getElementById('wf-v2-register-page')) return;
     if (document.querySelector('.hc-dial-ov.on, .hc-dsh.on')) {
       moduleCache.get('mod:floatingWidget')?.closeFloatingWidget?.();
       return;

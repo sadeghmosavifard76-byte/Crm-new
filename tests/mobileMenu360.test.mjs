@@ -191,9 +191,11 @@ test(
       await page.waitForSelector('[data-today-act="new-order"]', { state: 'visible', timeout: 6000 });
       await page.click('[data-today-act="new-order"]');
       await page.waitForSelector('#reg-order-form', { timeout: 6000 });
+      await page.click('#reg-cust-card');
       await page.fill('#reg-name', 'آزمایش موبایل');
       await page.fill('#reg-phone', '09120009988');
       await page.fill('#reg-city', 'تهران');
+      await page.click('#reg-sheet-ok');
       await page.fill('[data-ln-f="name"][data-idx="0"]', 'کیف چرم آزمایشی');
       await page.fill('[data-ln-f="unitPrice"][data-idx="0"]', '2500000');
       await page.click('#reg-submit-btn');

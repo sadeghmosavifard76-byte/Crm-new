@@ -802,8 +802,28 @@ function mergePublicPartSecurely(prevPublic = {}, rawIncoming = {}, user = {}, {
     const stageAccessMap = prevPublic?.workflowSettings?.stageAccess || null;
     const LOCKED_WF_STAGES = new Set(['awaiting_accounting_review', 'ready_to_pack', 'shipped_awaiting_close', 'closed']);
 
+    // شمارهٔ سفارش را سرور یکتا می‌دهد: اگر سفارش جدید شمارهٔ خالی یا تکراری داشت، بعدی آزاد جایگزین می‌شود
+    const usedOcs = new Set();
+    let maxOc = 1000;
+    for (const o of prevPublic.orders) {
+      const n = Number(o?.oc ?? o?.code ?? 0);
+      if (Number.isFinite(n) && n > 0) { usedOcs.add(n); if (n > maxOc) maxOc = n; }
+    }
+
     for (const [id, nextOrd] of nextById.entries()) {
       const prevOrd = prevById.get(id);
+      if (!prevOrd && nextOrd && typeof nextOrd === 'object') {
+        const n = Number(nextOrd.oc ?? nextOrd.code ?? 0);
+        if (!Number.isFinite(n) || n <= 0 || usedOcs.has(n)) {
+          maxOc += 1;
+          nextOrd.oc = maxOc;
+          nextOrd.code = maxOc;
+          usedOcs.add(maxOc);
+        } else {
+          usedOcs.add(n);
+          if (n > maxOc) maxOc = n;
+        }
+      }
       // فروشنده نمی‌تواند سفارشِ فروشنده دیگر یا سفارشِ غیرقابل‌مشاهده را از sync دستکاری کند
       if (isSeller && prevOrd && !isOrderVisibleToUser(prevOrd, user, stageAccessMap)) {
         nextById.set(id, { ...prevOrd });
@@ -829,8 +849,11 @@ function mergePublicPartSecurely(prevPublic = {}, rawIncoming = {}, user = {}, {
           delete nextOrd.carrierId;
           const totals = computeOrderTotalsServer(nextOrd);
           if (totals.finalAmount > 0 || (Array.isArray(nextOrd.lines) && nextOrd.lines.length > 0)) {
-            nextOrd.amountToman = totals.finalAmount;
-            nextOrd.amount = totals.finalAmount;
+            // قرارداد حسابداری: amount = مبلغ ناخالص (قبل از تخفیف)؛ تخفیف جدا در discountAmount است و حسابداری خودش کم می‌کند
+            nextOrd.amountToman = totals.subtotal;
+            nextOrd.amount = totals.subtotal;
+            nextOrd.grossPrice = totals.subtotal;
+            nextOrd.discountAmount = totals.discount;
             nextOrd.remaining = totals.remaining;
           }
           const wantsHold = nextOrd.holdForDeposit === true;
