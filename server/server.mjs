@@ -3197,7 +3197,8 @@ async function handleApi(req, res, pathname) {
       recordLoginFail(ip, email);
       const backoffMs = rateLimits.getLoginBackoffMs(ip, email);
       auditLog.append({ event: 'login_fail', target: email, status: 'invalid_credentials', ip, backoffMs });
-      if (backoffMs >= 4000) {
+      const burstBackoffThresholdMs = MAX_LOGIN_BACKOFF_MS > 0 ? Math.min(MAX_LOGIN_BACKOFF_MS, 1200) : 0;
+      if (burstBackoffThresholdMs > 0 && backoffMs >= burstBackoffThresholdMs) {
         supervisor.triggerUrgentSecurityAlert({
           event: 'login_fail_burst',
           title: 'تلاش‌های ناموفق پی‌درپی برای ورود',
@@ -4591,7 +4592,11 @@ async function handleApi(req, res, pathname) {
         'Content-Security-Policy': "default-src 'none'",
         'Cache-Control': 'private, no-store',
       });
-      fs.createReadStream(found.filePath).pipe(res);
+      if (found.buffer) {
+        res.end(found.buffer);
+      } else {
+        fs.createReadStream(found.filePath).pipe(res);
+      }
       return;
     }
 
