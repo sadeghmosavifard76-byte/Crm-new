@@ -257,13 +257,13 @@ function renderListOnly() {
         boundCtx.actions.openLinkOrdersModal();
       } else if (oid && boundCtx?.actions?.openOrderDetail) {
         boundCtx.actions.openOrderDetail(oid);
-      } else if (oid && boundCtx?.actions?.navigate) {
-        boundCtx.actions.navigate(route);
+      } else if (oid && boundCtx?.navigate) {
+        boundCtx.navigate(route);
         import('../modules/ordersDetailModal.js')
           .then((m) => m.openOrderDetailModalUnified?.(boundCtx, oid))
           .catch(() => {});
-      } else if (boundCtx?.actions?.navigate) {
-        boundCtx.actions.navigate(route);
+      } else if (boundCtx?.navigate) {
+        boundCtx.navigate(route);
       }
       refreshTopbarAlertBadges(boundCtx).catch(() => {});
     });

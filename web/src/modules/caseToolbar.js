@@ -459,8 +459,8 @@ export function bindCaseToolbar({
               ${CASE_DATE_PRESETS.map((p) => `<button type="button" class="case-chip ${state.datePreset === p.key ? 'is-active' : ''}" data-dp="${esc(p.key)}">${esc(p.label)}</button>`).join('')}
             </div>
             <div class="case-date-range" id="${esc(idPrefix)}-dr" ${state.datePreset === 'custom' ? '' : 'hidden'}>
-              <input type="text" class="case-pop-input ltr" id="${esc(idPrefix)}-from" placeholder="1405/01/01" value="${esc(state.dateFrom || '')}" aria-label="از تاریخ" />
-              <input type="text" class="case-pop-input ltr" id="${esc(idPrefix)}-to" placeholder="1405/12/29" value="${esc(state.dateTo || '')}" aria-label="تا تاریخ" />
+              <input type="text" class="case-pop-input ltr" id="${esc(idPrefix)}-from" data-jalali-date placeholder="1405/01/01" value="${esc(state.dateFrom || '')}" aria-label="از تاریخ" />
+              <input type="text" class="case-pop-input ltr" id="${esc(idPrefix)}-to" data-jalali-date placeholder="1405/12/29" value="${esc(state.dateTo || '')}" aria-label="تا تاریخ" />
               <button type="button" class="case-mini-apply" id="${esc(idPrefix)}-dr-ok">اعمال</button>
             </div>
           </div>

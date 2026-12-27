@@ -3702,6 +3702,7 @@ async function handleApi(req, res, pathname) {
       const items = [];
       for (const o of orders) {
         if (!o || o.archived) continue;
+        const hadStoredStage = Boolean(o.workflow && o.workflow.stage);
         const wf = ensureOrderWorkflow(o, now);
         const st = wf.stage;
         if (st === 'closed') continue;
@@ -3742,9 +3743,6 @@ async function handleApi(req, res, pathname) {
           } else if (st === 'ready_to_pack' && userHasStageKey(user, 'stage_3_shipping', stageAccess)) {
             matches = true;
             reason = 'بسته‌بندی و ثبت ارسال';
-          } else if (st === 'shipped_awaiting_close' && userHasStageKey(user, 'stage_4_after_sales', stageAccess)) {
-            matches = true;
-            reason = 'پیگیری پس از فروش و بستن سفارش';
           } else if (st === 'with_seller') {
             matches = true;
             reason = wf.rejectReason
@@ -3758,8 +3756,8 @@ async function handleApi(req, res, pathname) {
             reason = 'پیگیری تکمیل تسویه / بیعانه';
           }
         } else if (wfRole === 'admin') {
-          const isShippedLegacy = o.shipStatus === 'shipped' || o.shipStatus === 'hist' || Boolean(o.parcel?.barcode || o.barcode);
-          if (!o.workflow?.stage && !isShippedLegacy) continue;
+          // سفارش‌های قدیمیِ بدون مرحله‌ی گردش کار (ادغام‌شده) در «کار من» مدیر نمی‌آیند
+          if (!hadStoredStage) continue;
           if (ov.overdue) {
             matches = true;
             const stLabel = WORKFLOW_STAGES[st]?.label || st;
