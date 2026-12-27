@@ -3758,11 +3758,32 @@ async function handleApi(req, res, pathname) {
             reason = 'پیگیری تکمیل تسویه / بیعانه';
           }
         } else if (wfRole === 'admin') {
+          const isShippedLegacy = o.shipStatus === 'shipped' || o.shipStatus === 'hist' || Boolean(o.parcel?.barcode || o.barcode);
+          if (!o.workflow?.stage && !isShippedLegacy) continue;
           if (ov.overdue) {
             matches = true;
             const stLabel = WORKFLOW_STAGES[st]?.label || st;
             const toFa = (v) => String(v ?? '').replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
             reason = `دیرکرد در مرحله «${stLabel}» (${toFa(ov.ageHours)} از ${toFa(ov.limitHours)} ساعت)`;
+          } else if (st === 'awaiting_accounting_review') {
+            matches = true;
+            reason = 'در انتظار تأیید مالی';
+          } else if (st === 'pending_accounting_approval') {
+            matches = true;
+            reason = wf.proposedChange?.cancelRequested
+              ? 'بررسی درخواست لغو سفارش'
+              : 'بررسی مالی تغییر مدل سفارش';
+          } else if (st === 'awaiting_warehouse_recheck') {
+            matches = true;
+            reason = 'بررسی مجدد موجودی پس از تغییر';
+          } else if (st === 'with_seller') {
+            matches = true;
+            reason = wf.rejectReason
+              ? `برگشت انبار: ${String(wf.rejectReason).slice(0, 60)}`
+              : 'برگشت انبار؛ هماهنگی با مشتری';
+          } else if (st === 'on_hold_deposit') {
+            matches = true;
+            reason = 'پیگیری تکمیل تسویه / بیعانه';
           }
         }
 
@@ -3784,6 +3805,7 @@ async function handleApi(req, res, pathname) {
           stageEnteredAt,
           waitingMs,
           overdue: Boolean(ov.overdue),
+          kind: ov.overdue ? 'overdue' : 'review',
           ageHours: ov.ageHours,
           limitHours: ov.limitHours,
           order: safeOrder,
