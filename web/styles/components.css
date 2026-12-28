@@ -19322,4 +19322,77 @@ details[open] > summary .wfd-chev {
     border-radius: 0;
     padding: 12px;
   }
+/* Persistent CRM storage error toast & backup encryption controls */
+.toast.crm-err-toast {
+  max-height: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: visible;
+  -webkit-line-clamp: unset;
+  cursor: default;
+}
+.crm-err-toast-msg {
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--warm-white);
+}
+.crm-err-toast-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.crm-err-toast-btn {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--warm-white);
+  background: transparent;
+  color: var(--warm-white);
+  font-size: 0.75rem;
+  font-weight: 800;
+  font-family: inherit;
+  cursor: pointer;
+}
+.crm-err-toast-close {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: var(--radius-xs);
+  border: none;
+  background: transparent;
+  color: var(--warm-white);
+  font-size: 1.05rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+.bk-enc-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  margin-top: 8px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+.bk-enc-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+}
+.crm-health-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 0.78rem;
+  color: var(--ink);
 }
