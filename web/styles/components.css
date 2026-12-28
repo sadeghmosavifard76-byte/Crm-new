@@ -19619,7 +19619,7 @@ details[open] > summary .wfd-chev {
     padding: 8px;
   }
   #acc-pdf-print-root .rpt-warn {
-    border: 1px solid var(--warn, #e0b84e);
+    border: 1px solid var(--warn);
     background: var(--surface);
     color: var(--ink);
     padding: 6px 10px;
