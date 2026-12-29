@@ -755,6 +755,27 @@ const PRIVATE_SYNC_SECTIONS = new Set([
 
 const DELTA_ARRAY_SECTIONS = new Set(['orders', 'parcels', 'linkOrders', 'customers', 'calls', 'expenses']);
 
+// مشتری با «کد» تکراری و id متفاوت (از دستگاه/نسخه قدیمی) نباید به فهرست سرور اضافه شود
+function dropCustomerRowsWithForeignCode(prevList, nextList) {
+  if (!Array.isArray(prevList) || !Array.isArray(nextList)) return nextList;
+  const owner = new Map();
+  for (const c of prevList) {
+    if (c && c.code != null && c.id && !owner.has(c.code)) owner.set(c.code, c.id);
+  }
+  const seenNew = new Map();
+  return nextList.filter((c) => {
+    if (!c || c.code == null || !c.id) return true;
+    const o = owner.get(c.code);
+    if (o && o !== c.id) return false;
+    if (!o) {
+      const first = seenNew.get(c.code);
+      if (first && first !== c.id) return false;
+      seenNew.set(c.code, c.id);
+    }
+    return true;
+  });
+}
+
 function mergeRowsByIdDelta(prevList, nextList) {
   if (!Array.isArray(prevList)) return Array.isArray(nextList) ? nextList : [];
   if (!Array.isArray(nextList)) return prevList;
@@ -1216,7 +1237,7 @@ function mergePrivatePartSecurely(prevPrivate = {}, rawIncoming = {}, user, { de
       // ویرایش مشتری با مجوز customers.edit به‌صورت دلتای مبتنی بر id (غیرمخرب)
       if (canRole(user, 'customers', 'edit') && Array.isArray(cleanChat.customers)) {
         const prevCustomers = Array.isArray(prevPrivate.customers) ? prevPrivate.customers : [];
-        mergedStaffPriv.customers = mergeRowsByIdDelta(prevCustomers, cleanChat.customers);
+        mergedStaffPriv.customers = mergeRowsByIdDelta(prevCustomers, dropCustomerRowsWithForeignCode(prevCustomers, cleanChat.customers));
       }
       // کاربر با مجوز «ثبت تماس» (crm.create): ادغام کلیدبه‌کلید و غیرمخرب crmData و افزودن تماس‌ها
       if (user && user.customRules && canRole(user, 'calls', 'create')) {
@@ -1312,7 +1333,8 @@ function mergePrivatePartSecurely(prevPrivate = {}, rawIncoming = {}, user, { de
   } else if (delta) {
     for (const key of ['customers', 'calls']) {
       if (Array.isArray(prevPrivate[key]) && Array.isArray(incomingPrivate[key])) {
-        incomingPrivate[key] = mergeRowsByIdDelta(prevPrivate[key], incomingPrivate[key]);
+        const rows = key === 'customers' ? dropCustomerRowsWithForeignCode(prevPrivate[key], incomingPrivate[key]) : incomingPrivate[key];
+        incomingPrivate[key] = mergeRowsByIdDelta(prevPrivate[key], rows);
       }
     }
   }
@@ -3252,6 +3274,40 @@ async function handleApi(req, res, pathname) {
   ) {
     auditLog.append({ event: 'forbidden_403', target: pathname, status: 'bad_origin', ip: clientIp(req) });
     return sendJson(req, res, 403, { error: 'مبدا درخواست (Origin) مجاز نیست.' });
+  }
+
+  // ───── قفل نسخه‌های قدیمی کلاینت ─────
+  // با MIN_CLIENT_PROTOCOL=2 (یا بالاتر) فقط کلاینت‌هایی که هدر X-Emperor-Client با این شماره یا بیشتر می‌فرستند اجازه نوشتن/همگام‌سازی دارند.
+  // پیش‌فرض خاموش (0). لینک دانلود: APK_DOWNLOAD_URL
+  {
+    const minProto = Number(process.env.MIN_CLIENT_PROTOCOL || 0) || 0;
+    if (minProto > 0) {
+      const mutating = req.method !== 'GET' && req.method !== 'HEAD';
+      const exempt =
+        pathname.startsWith('/api/v1/auth/') ||
+        pathname === '/api/v1/health' ||
+        pathname === '/api/v1/link-orders' ||
+        pathname.startsWith('/api/v1/cdr/') ||
+        pathname.startsWith('/api/v1/monitor/') ||
+        pathname.startsWith('/api/v1/live/') ||
+        pathname === '/api/v1/supervisor/client-events' ||
+        pathname === '/api/v1/products/public';
+      const gated = !exempt && (mutating || pathname === '/api/v1/sync/snapshot');
+      const hasBearer = /^Bearer\s/i.test(String(req.headers.authorization || ''));
+      if (gated && hasBearer) {
+        const clientProto = Number(req.headers['x-emperor-client'] || 0) || 0;
+        if (clientProto < minProto) {
+          const url = String(process.env.APK_DOWNLOAD_URL || 'https://github.com/sadeghmosavifard76-byte/Neww/releases/download/latest-apk/emperor-leather.apk');
+          auditLog.append({ event: 'client_outdated_blocked', target: pathname, status: 'blocked', ip: clientIp(req), detail: { clientProto } });
+          return sendJson(req, res, 426, {
+            error: `این نسخه از برنامه قدیمی است و قفل شده. نسخه جدید را از این لینک دانلود و نصب کنید: ${url}`,
+            code: 'client_outdated',
+            minProtocol: minProto,
+            downloadUrl: url,
+          });
+        }
+      }
+    }
   }
 
   if (pathname === '/api/v1/monitor/summary' && req.method === 'GET') {
