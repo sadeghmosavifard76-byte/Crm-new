@@ -66,6 +66,7 @@ import {
   normalizePersonName,
   operatorMatches,
 } from './permissions.mjs';
+import { screenIncomingCustomers, appendConflicts, normalizeName } from '../web/src/core/customerIdentity.js';
 import {
   WORKFLOW_STAGES,
   STAGE_ACCESS_KEYS,
@@ -1237,7 +1238,11 @@ function mergePrivatePartSecurely(prevPrivate = {}, rawIncoming = {}, user, { de
       // ویرایش مشتری با مجوز customers.edit به‌صورت دلتای مبتنی بر id (غیرمخرب)
       if (canRole(user, 'customers', 'edit') && Array.isArray(cleanChat.customers)) {
         const prevCustomers = Array.isArray(prevPrivate.customers) ? prevPrivate.customers : [];
-        mergedStaffPriv.customers = mergeRowsByIdDelta(prevCustomers, dropCustomerRowsWithForeignCode(prevCustomers, cleanChat.customers));
+        const screened = screenIncomingCustomers(prevCustomers, cleanChat.customers);
+        mergedStaffPriv.customers = mergeRowsByIdDelta(prevCustomers, screened.customers);
+        if (screened.conflicts.length) {
+          mergedStaffPriv.customerConflicts = appendConflicts(prevPrivate.customerConflicts, screened.conflicts);
+        }
       }
       // کاربر با مجوز «ثبت تماس» (crm.create): ادغام کلیدبه‌کلید و غیرمخرب crmData و افزودن تماس‌ها
       if (user && user.customRules && canRole(user, 'calls', 'create')) {
@@ -1311,17 +1316,16 @@ function mergePrivatePartSecurely(prevPrivate = {}, rawIncoming = {}, user, { de
 
   const incomingPrivate = keepShape(prevPrivate, rawIncoming);
 
-  // دستگاه‌های قدیمی ممکن است مشتریانِ تکراری (کد یکسان، id متفاوت) بفرستند؛ این ردیف‌ها نادیده گرفته می‌شوند
-  if (Array.isArray(incomingPrivate.customers) && Array.isArray(prevPrivate.customers)) {
-    const codeOwner = new Map();
-    for (const c of prevPrivate.customers) {
-      if (c && c.code != null && c.id && !codeOwner.has(c.code)) codeOwner.set(c.code, c.id);
+  // کنترل هویت مشتری: هم در برابر داده سرور و هم ردیف‌های همین payload؛ تعارض‌ها قرنطینه می‌شوند
+  // صف تعارض فقط توسط سرور نوشته می‌شود
+  if (Array.isArray(prevPrivate.customerConflicts)) incomingPrivate.customerConflicts = prevPrivate.customerConflicts;
+  else delete incomingPrivate.customerConflicts;
+  if (roleName !== 'accountant' && Array.isArray(incomingPrivate.customers)) {
+    const screened = screenIncomingCustomers(prevPrivate.customers || [], incomingPrivate.customers);
+    incomingPrivate.customers = screened.customers;
+    if (screened.conflicts.length) {
+      incomingPrivate.customerConflicts = appendConflicts(prevPrivate.customerConflicts, screened.conflicts);
     }
-    incomingPrivate.customers = incomingPrivate.customers.filter((c) => {
-      if (!c || c.code == null) return true;
-      const owner = codeOwner.get(c.code);
-      return !owner || owner === c.id;
-    });
   }
 
   // حسابدار اجازه‌ی ویرایش مشتری‌ها، تماس‌ها و crmData را ندارد؛ داده‌های موجود سرور حفظ می‌شوند
@@ -5472,6 +5476,10 @@ async function handleApi(req, res, pathname) {
       ? body.tables.map((t) => String(t || '').trim()).filter(Boolean).slice(0, 25)
       : null;
     const persistToServer = body?.persistToServer === true;
+    // تا تکمیل تطبیق مشتریان و سفارش‌ها، ذخیره مستقیم روی سرور بسته است (fail-closed)
+    if (persistToServer && process.env.ALLOW_SUPABASE_PERSIST !== 'true') {
+      return sendJson(req, res, 409, { error: 'ذخیره مستقیم روی سرور فعلاً غیرفعال است؛ فقط پیش‌نمایش مجاز است.' });
+    }
 
     let result;
     try {
@@ -5533,13 +5541,13 @@ async function handleApi(req, res, pathname) {
       for (const c of existingCustomers) {
         if (!c || typeof c !== 'object') continue;
         const ph = normalizeIranPhone(c.phone);
-        const k = ph ? `ph:${ph}` : c.id ? `id:${c.id}` : '';
-        if (k) byPhoneOrId.set(k, { ...c });
+        const k = ph ? `ph:${ph}|${normalizeName(c.name)}` : c.id ? `id:${c.id}` : '';
+        if (k) byPhoneOrId.set(byPhoneOrId.has(k) ? `${k}|${c.id}` : k, { ...c });
       }
 
       for (const incoming of result.customers) {
         const ph = incoming.canonicalPhone || normalizeIranPhone(incoming.phone);
-        const k = ph ? `ph:${ph}` : `id:${incoming.id}`;
+        const k = ph ? `ph:${ph}|${normalizeName(incoming.name)}` : `id:${incoming.id}`;
         const cur = byPhoneOrId.get(k);
         if (!cur) {
           byPhoneOrId.set(k, {
