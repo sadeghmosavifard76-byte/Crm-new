@@ -263,7 +263,7 @@ async function applyIncomingSyncData(data, { syncedBefore = false, auditLabel = 
     store.update(
       (s) => {
         for (const k of pubArr) s[k] = mergeArr(s[k], pub[k]);
-        for (const k of privArr) s[k] = k==='customers'&&cd ? (isFull&&!priv[k].length?[]:cd.mergeCustomersByIdentity(s[k],priv[k])) : mergeArr(s[k], priv[k]);
+        for (const k of privArr) s[k] = k==='customers'&&cd ? cd.mergeCustomersByIdentity(s[k],priv[k]) : mergeArr(s[k], priv[k]);
         if (pub.lists && typeof pub.lists === 'object') s.lists = { ...s.lists, ...pub.lists };
         if (priv.accountingSettings && typeof priv.accountingSettings === 'object') {
           s.accountingSettings = { ...s.accountingSettings, ...priv.accountingSettings };
