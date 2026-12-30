@@ -1171,7 +1171,9 @@ export function openOrderRegisterPage(ctx, { linkOrder = null, prefill = null, o
         ctx.store.update((s) => {
           const target = s.orders.find((x) => x.id === orderObj.id) || orderObj;
           custRec = ctx.store.ensureCustomerForOrder(target);
+          if (custRec?.id) orderObj.customerId = custRec.id;
           if (custRec?.code >= 1001) orderObj.customerCode = custRec.code;
+          if (target.customerConflict) orderObj.customerConflict = target.customerConflict;
         }, `تخصیص مشتری برای سفارش ${customer.name}`);
         if (canonPhone && custRec?.code >= 1001) {
           crmRepo.setCustomerCode(canonPhone, custRec.code);
