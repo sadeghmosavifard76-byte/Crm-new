@@ -8,7 +8,7 @@
  */
 
 import { esc, sessionStore } from '../core/security.js';
-import { faNumber, toFaDigits, formatToman, parseAmount, toJalaliISO } from '../core/jalali.js';
+import { faNumber, formatCodeFa, toFaDigits, formatToman, parseAmount, toJalaliISO } from '../core/jalali.js';
 import { PAYMENT_METHODS } from '../core/store.js';
 import { toCanonicalPhone, buildAllCustomerProfiles, crmRepo } from '../core/crmEngine.js';
 import { autoTagOrder, ordersMetaRepo } from '../core/ordersEngine.js';
@@ -1286,7 +1286,7 @@ export function openOrderRegisterPage(ctx, { linkOrder = null, prefill = null, o
       submittedDone = true;
       allowHistoryPop = true;
       if (serverConfirmed) {
-        const codeTag = Number(orderObj.code) > 0 ? ` #${faNumber(orderObj.code)}` : '';
+        const codeTag = Number(orderObj.code) > 0 ? ` #${formatCodeFa(orderObj.code)}` : '';
         showToast(
           holdForDeposit
             ? `سفارش${codeTag} روی سرور در وضعیت «منتظر تسویه» ثبت شد.`

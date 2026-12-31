@@ -1171,18 +1171,40 @@ function renderProfileIntoDialog(dialog, targetOrPhone, ctx) {
     const note = cleanText(dialog.querySelector('#pi-note').value, 500);
     const bp = parseBirthdayInput(bRaw);
 
-    crmRepo.mutate((d) => {
-      const curCx = d.cx[canonPhone] || { expenses: [], del: false };
-      d.cx[canonPhone] = { ...curCx, name, city, instagram, note, del: false };
-      if (bp.mmdd) d.crm[canonPhone] = { mmdd: bp.mmdd, full: bp.full };
-      else if (!bRaw) delete d.crm[canonPhone];
+    if (p.sharedPhone && !p.customerId) {
+      showToast('این شماره بین چند مشتری مشترک است و شناسه یکتا ندارد؛ ذخیره انجام نشد.', 'warn');
+      return;
+    }
 
-      const curCd = d.cd[canonPhone] || { sourceMask: 1, taste: {}, notes: [] };
-      curCd.nextCall = nextCall;
-      curCd.feedback = feedback;
-      if (bp.mmdd) curCd.sourceMask = (curCd.sourceMask || 0) | 2;
-      d.cd[canonPhone] = curCd;
-    });
+    if (p.customerId && typeof ctx.store?.update === 'function') {
+      ctx.store.update((s) => {
+        const list = Array.isArray(s.customers) ? s.customers : [];
+        const rec = list.find((c) => c && String(c.id || '').trim() === p.customerId);
+        if (!rec) return;
+        if (name) rec.name = name;
+        rec.city = city;
+        rec.instagram = instagram;
+        rec.note = note;
+        if (bp.mmdd) rec.birthday = bp.full || bp.mmdd;
+        else if (!bRaw) rec.birthday = '';
+        rec.updatedAt = Date.now();
+      }, `ویرایش اطلاعات مشتری ${name || p.name}`);
+    }
+
+    if (canonPhone && !p.sharedPhone) {
+      crmRepo.mutate((d) => {
+        const curCx = d.cx[canonPhone] || { expenses: [], del: false };
+        d.cx[canonPhone] = { ...curCx, name, city, instagram, note, del: false };
+        if (bp.mmdd) d.crm[canonPhone] = { mmdd: bp.mmdd, full: bp.full };
+        else if (!bRaw) delete d.crm[canonPhone];
+
+        const curCd = d.cd[canonPhone] || { sourceMask: 1, taste: {}, notes: [] };
+        curCd.nextCall = nextCall;
+        curCd.feedback = feedback;
+        if (bp.mmdd) curCd.sourceMask = (curCd.sourceMask || 0) | 2;
+        d.cd[canonPhone] = curCd;
+      });
+    }
 
     showToast('اطلاعات مشتری و تولد ذخیره شد.', 'ok');
     renderProfileIntoDialog(dialog, rerenderTarget, ctx);
